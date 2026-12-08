@@ -23,15 +23,8 @@ const SECURE_COOKIE = process.env.SECURE_COOKIE !== 'false';
 const SESSION_DAYS = Number(process.env.SESSION_DAYS || 30);
 const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 1024);
 
-if (ADMIN_PASSWORD.length < 10) {
-  console.error('ADMIN_PASSWORD must be set and at least 10 characters long.');
-  process.exit(1);
-}
-
 const COLLECTIONS = ['links', 'updates', 'posts', 'projects', 'bookmarks', 'goods', 'talent', 'media', 'photos', 'resume'];
 const SINGLES = ['about', 'settings'];
-
-for (const dir of [DATA_DIR, UPLOAD_DIR, ORIGINALS_DIR, TMP_DIR, BACKUP_DIR]) fs.mkdirSync(dir, { recursive: true });
 
 // ---------- content store ----------
 let content;
@@ -42,7 +35,44 @@ function loadContent() {
   for (const s of SINGLES) if (!content[s] || typeof content[s] !== 'object') content[s] = {};
   if (!fs.existsSync(CONTENT_FILE)) fs.writeFileSync(CONTENT_FILE, JSON.stringify(content, null, 2));
 }
-loadContent();
+
+// ---------- startup checks ----------
+// If something is wrong, don't exit (TrueNAS just shows "stopped" and the logs vanish).
+// Instead stay up and show what's wrong in the browser and in the logs.
+function startupProblems() {
+  const problems = [];
+  if (ADMIN_PASSWORD.length < 10) {
+    problems.push(`ADMIN_PASSWORD is ${ADMIN_PASSWORD ? 'shorter than 10 characters' : 'not set'}. Set it in the app's YAML (environment section) to a passphrase of 10 or more characters, then save and restart the app.`);
+  }
+  const who = typeof process.getuid === 'function' ? `user ${process.getuid()}, group ${process.getgid()}` : 'the app user';
+  try {
+    for (const dir of [DATA_DIR, UPLOAD_DIR, ORIGINALS_DIR, TMP_DIR, BACKUP_DIR]) fs.mkdirSync(dir, { recursive: true });
+    const probe = path.join(DATA_DIR, `.write-test-${process.pid}`);
+    fs.writeFileSync(probe, 'ok'); fs.unlinkSync(probe);
+  } catch (e) {
+    problems.push(`The data folder (${DATA_DIR} inside the container) can't be written to by ${who}: ${e.code || e.message}. ` +
+      `On TrueNAS: Datasets → select the dataset mounted at /data (for example HomeLab/personal-site/data) → Permissions → Edit → set Owner user and group to "apps" (568), tick "Apply User" and "Apply Group", and Save. Then start the app again.`);
+    return problems; // no point reading content if the folder is unusable
+  }
+  try { loadContent(); } catch (e) {
+    problems.push(`Could not read ${CONTENT_FILE}: ${e.message}. If you edited it by hand, restore a copy from ${BACKUP_DIR}.`);
+  }
+  return problems;
+}
+
+const problems = startupProblems();
+if (problems.length) {
+  for (const p of problems) console.error('STARTUP PROBLEM: ' + p);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const page = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Site needs attention</title><body style="font-family:system-ui,sans-serif;max-width:680px;margin:40px auto;padding:0 16px;line-height:1.6">
+<h1 style="font-size:22px">The site couldn't start yet</h1><p>Fix the problem below, then restart the app. Nothing has been lost.</p>
+<ol>${problems.map(p => `<li style="margin-bottom:12px">${esc(p)}</li>`).join('')}</ol></body>`;
+  require('http').createServer((req, res) => { res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(page); })
+    .listen(PORT, () => console.error(`Showing the problem page on port ${PORT}.`));
+  setInterval(() => problems.forEach(p => console.error('STARTUP PROBLEM: ' + p)), 60000);
+  return; // stop here; the rest of this file is the normal app (CommonJS allows a top-level return)
+}
 
 let saving = Promise.resolve();
 function saveContent() {

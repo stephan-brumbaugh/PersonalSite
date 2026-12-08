@@ -27,6 +27,18 @@ Nothing is copied onto the NAS by hand. Your content (posts, photos, settings) l
 3. **Open it.** The site is at `http://<truenas-ip>:13110` and the editor at `http://<truenas-ip>:13110/admin`.
 4. **Bring over Photo365.** In the editor, open **Photo365** and press **Import from the old site** at the bottom. It copies every post from the current GitHub Pages version and downloads each photo from Cloudinary onto the NAS. Days already imported are skipped, so you can press it again right before you switch over to catch the newest days.
 
+### If the app won't start
+
+Open `http://<truenas-ip>:13110` in a browser. If something is set up wrong (password too short, or a data folder the app can't write to), the app stays running and shows a page that says what to fix.
+
+If it stops right away and that page never loads, read the log from **System → Shell** in TrueNAS:
+
+```
+sudo docker logs personal-site --tail 50
+```
+
+If it says `No such container`, the image never downloaded. See the next paragraph.
+
 If the install says the image can't be pulled ("denied" or "unauthorized"), the package isn't public yet. On GitHub go to your profile → **Packages → personal-site → Package settings → Change visibility → Public**. This only needs doing once.
 
 ## Switch brumbaugh.fyi over (when you're happy with it)
