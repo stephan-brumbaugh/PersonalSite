@@ -1,0 +1,266 @@
+{
+  "settings": {
+    "name": "Stephan Brumbaugh",
+    "tagline": "Technology & Engineering Teacher · Piper High School",
+    "location": "Kansas City, KS",
+    "accentLight": "#9A4F18",
+    "accentDark": "#E3A15C",
+    "defaultTheme": "auto",
+    "photo365Start": "2027-01-01",
+    "footerNote": "Self-hosted in my homelab"
+  },
+  "about": {
+    "heading": "Hi, I'm Stephan.",
+    "intro": "I teach technology and engineering at Piper High School and coach Piper Robotics. Outside class I build things out of wood, run a homelab, and take one photo every day.",
+    "photo": "",
+    "body": "I teach technology and engineering at Piper High School in Kansas City, Kansas, where I've been since 2013. I'm head coach of Piper Robotics and have been involved with FIRST since 2014. I also advise our TSA chapter and lead the Design Production and Aviation academy.\n\nI hold a Master of Technology from Pittsburg State and minored in graphic design. I use Adobe, Autodesk, and Final Cut in class and outside it.\n\nOutside school I build things out of wood, run a homelab, and take one photo every day. In spring I build planter boxes and cutting boards for my craft show booth, Brumbaugh's Woods and Crafts.",
+    "resumeSummary": "Certified technology and engineering teacher at Piper High School since 2013. I write curriculum, coach the robotics team, advise our TSA chapter, and lead the Design Production and Aviation academy. Master of Technology from Pittsburg State, with a background in graphic design."
+  },
+  "links": [
+    {
+      "id": "l1",
+      "label": "Email",
+      "url": ""
+    },
+    {
+      "id": "l2",
+      "label": "GitHub",
+      "url": ""
+    },
+    {
+      "id": "l3",
+      "label": "LinkedIn",
+      "url": ""
+    }
+  ],
+  "updates": [
+    {
+      "id": "u1",
+      "when": "Jan 2027",
+      "title": "Photo365 Day 1",
+      "detail": "One photo every day for a year. Practice runs through December.",
+      "url": "#/photo365"
+    },
+    {
+      "id": "u2",
+      "when": "Spring",
+      "title": "Planter boxes for craft show season",
+      "detail": "Brumbaugh's Woods and Crafts booth. See Goods.",
+      "url": "#/goods"
+    },
+    {
+      "id": "u3",
+      "when": "Since 2014",
+      "title": "Head coach, Piper Robotics",
+      "detail": "Involved with FIRST since 2014.",
+      "url": ""
+    }
+  ],
+  "posts": [],
+  "projects": [],
+  "bookmarks": [],
+  "goods": [
+    {
+      "id": "g1",
+      "title": "Cutting boards",
+      "price": "",
+      "status": "Available",
+      "description": "Hardwood cutting boards made in my shop.",
+      "image": "",
+      "thumb": "",
+      "link": ""
+    },
+    {
+      "id": "g2",
+      "title": "Planter boxes",
+      "price": "",
+      "status": "Seasonal",
+      "description": "Built each spring for craft show season.",
+      "image": "",
+      "thumb": "",
+      "link": ""
+    }
+  ],
+  "talent": [
+    {
+      "id": "t1",
+      "name": "Robotics coaching",
+      "group": "Teaching",
+      "detail": "Head coach, Piper Robotics. FIRST since 2014."
+    },
+    {
+      "id": "t2",
+      "name": "Certified in High School Technology and Engineering Education",
+      "group": "Teaching",
+      "detail": ""
+    },
+    {
+      "id": "t3",
+      "name": "Curriculum planning and development",
+      "group": "Teaching",
+      "detail": "From a range of resources."
+    },
+    {
+      "id": "t4",
+      "name": "Differentiated lessons",
+      "group": "Teaching",
+      "detail": "For different learning styles."
+    },
+    {
+      "id": "t5",
+      "name": "Hands-on, active learning",
+      "group": "Teaching",
+      "detail": "Varied teaching aids and strategies."
+    },
+    {
+      "id": "t6",
+      "name": "Using AI in the classroom",
+      "group": "Teaching",
+      "detail": ""
+    },
+    {
+      "id": "t7",
+      "name": "Graphic design",
+      "group": "Design",
+      "detail": "Minor in graphic design."
+    },
+    {
+      "id": "t8",
+      "name": "Adobe Creative Cloud",
+      "group": "Software",
+      "detail": ""
+    },
+    {
+      "id": "t9",
+      "name": "Autodesk",
+      "group": "Software",
+      "detail": ""
+    },
+    {
+      "id": "t10",
+      "name": "Corel Suite",
+      "group": "Software",
+      "detail": ""
+    },
+    {
+      "id": "t11",
+      "name": "Final Cut Studio",
+      "group": "Software",
+      "detail": ""
+    },
+    {
+      "id": "t12",
+      "name": "Windows and macOS",
+      "group": "Software",
+      "detail": ""
+    }
+  ],
+  "media": [],
+  "photos": [],
+  "resume": [
+    {
+      "id": "r1",
+      "section": "Experience",
+      "title": "Technology & Engineering Teacher",
+      "org": "Piper High School · Piper USD 203, Kansas City, KS",
+      "dates": "Aug 2013 – Present",
+      "detail": "Teach high school technology and engineering courses.\nWrite and develop curriculum for the department.\nHead coach, Piper Robotics.\nChapter advisor, Piper High School TSA.\nAcademy lead teacher, Design Production and Aviation.\nSenior class sponsor and technology committee member."
+    },
+    {
+      "id": "r2",
+      "section": "Experience",
+      "title": "Teaching Graduate Assistant",
+      "org": "Pittsburg State University · Pittsburg, KS",
+      "dates": "Aug 2011 – May 2013",
+      "detail": ""
+    },
+    {
+      "id": "r3",
+      "section": "Experience",
+      "title": "Professional Semester (Student Teaching), Technology Education",
+      "org": "St. Mary's Colgan · Pittsburg, KS",
+      "dates": "Jan – Mar 2011",
+      "detail": ""
+    },
+    {
+      "id": "r4",
+      "section": "Experience",
+      "title": "Technology Education Pre-lab",
+      "org": "St. Mary's Jr. High · Pittsburg, KS",
+      "dates": "Aug – Dec 2007",
+      "detail": ""
+    },
+    {
+      "id": "r5",
+      "section": "Experience",
+      "title": "Tent Manager",
+      "org": "Jake's Fireworks",
+      "dates": "Jul 2004 – 2025",
+      "detail": "Managed the tent for the summer and winter seasons."
+    },
+    {
+      "id": "r6",
+      "section": "Experience",
+      "title": "Server, Host, and Checker",
+      "org": "Zernghast Prop Inc.",
+      "dates": "Jun 2003 – Jul 2013",
+      "detail": ""
+    },
+    {
+      "id": "r7",
+      "section": "Education",
+      "title": "Master of Technology",
+      "org": "Pittsburg State University · Pittsburg, KS",
+      "dates": "2013",
+      "detail": ""
+    },
+    {
+      "id": "r8",
+      "section": "Education",
+      "title": "Bachelor of Science in Education",
+      "org": "Pittsburg State University · Pittsburg, KS",
+      "dates": "2011",
+      "detail": "Major: Technology and Engineering Education\nMinor: Graphic Design"
+    },
+    {
+      "id": "r9",
+      "section": "Education",
+      "title": "Diploma",
+      "org": "Frontenac High School · Frontenac, KS",
+      "dates": "2006",
+      "detail": ""
+    },
+    {
+      "id": "r10",
+      "section": "Affiliations",
+      "title": "FIRST Robotics",
+      "org": "",
+      "dates": "2014 – Present",
+      "detail": ""
+    },
+    {
+      "id": "r11",
+      "section": "Affiliations",
+      "title": "Kansas National Education Association",
+      "org": "",
+      "dates": "2011, 2013 – Present",
+      "detail": ""
+    },
+    {
+      "id": "r12",
+      "section": "Affiliations",
+      "title": "International Technology and Engineering Educators Association",
+      "org": "",
+      "dates": "2006 – 2015",
+      "detail": ""
+    },
+    {
+      "id": "r13",
+      "section": "Affiliations",
+      "title": "Tau Kappa Epsilon",
+      "org": "",
+      "dates": "2008 – 2011",
+      "detail": ""
+    }
+  ]
+}

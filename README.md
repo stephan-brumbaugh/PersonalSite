@@ -1,5 +1,7 @@
 # Stephan's site + Photo365
 
+> **New self-hosted version:** the redesigned site and its editor live in [`app/`](app/). They run on TrueNAS and update automatically from this repo. See [`app/README.md`](app/README.md). Everything below describes the current GitHub Pages site, which keeps running until you switch the domain over.
+
 Setup takes about 30 minutes, done once. You'll make two free accounts, change one file, and set up your phone.
 
 **How it fits together**

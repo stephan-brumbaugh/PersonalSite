@@ -1,0 +1,292 @@
+'use strict';
+// brumbaugh.fyi: public site + admin API in one small Node server.
+// Content lives in DATA_DIR/content.json, media in DATA_DIR/uploads.
+
+const express = require('express');
+const multer = require('multer');
+const sharp = require('sharp');
+const { marked } = require('marked');
+const crypto = require('crypto');
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+
+const PORT = Number(process.env.PORT || 8080);
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');        // served publicly
+const ORIGINALS_DIR = path.join(DATA_DIR, 'originals');   // full-size originals, never served (may contain GPS data)
+const TMP_DIR = path.join(DATA_DIR, 'tmp');
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+const CONTENT_FILE = path.join(DATA_DIR, 'content.json');
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const SECURE_COOKIE = process.env.SECURE_COOKIE !== 'false';
+const SESSION_DAYS = Number(process.env.SESSION_DAYS || 30);
+const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 1024);
+
+if (ADMIN_PASSWORD.length < 10) {
+  console.error('ADMIN_PASSWORD must be set and at least 10 characters long.');
+  process.exit(1);
+}
+
+const COLLECTIONS = ['links', 'updates', 'posts', 'projects', 'bookmarks', 'goods', 'talent', 'media', 'photos', 'resume'];
+const SINGLES = ['about', 'settings'];
+
+for (const dir of [DATA_DIR, UPLOAD_DIR, ORIGINALS_DIR, TMP_DIR, BACKUP_DIR]) fs.mkdirSync(dir, { recursive: true });
+
+// ---------- content store ----------
+let content;
+function loadContent() {
+  const file = fs.existsSync(CONTENT_FILE) ? CONTENT_FILE : path.join(__dirname, 'seed.json');
+  content = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const c of COLLECTIONS) if (!Array.isArray(content[c])) content[c] = [];
+  for (const s of SINGLES) if (!content[s] || typeof content[s] !== 'object') content[s] = {};
+  if (!fs.existsSync(CONTENT_FILE)) fs.writeFileSync(CONTENT_FILE, JSON.stringify(content, null, 2));
+}
+loadContent();
+
+let saving = Promise.resolve();
+function saveContent() {
+  saving = saving.then(async () => {
+    const json = JSON.stringify(content, null, 2);
+    const tmp = CONTENT_FILE + '.tmp';
+    await fsp.writeFile(tmp, json);
+    await fsp.rename(tmp, CONTENT_FILE);
+    // rolling backups, newest 50 kept
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    await fsp.writeFile(path.join(BACKUP_DIR, `content-${stamp}.json`), json);
+    const files = (await fsp.readdir(BACKUP_DIR)).filter(f => f.startsWith('content-')).sort();
+    for (const f of files.slice(0, Math.max(0, files.length - 50))) await fsp.unlink(path.join(BACKUP_DIR, f)).catch(() => {});
+  });
+  return saving;
+}
+
+const newId = () => crypto.randomBytes(6).toString('hex');
+
+function publicContent() {
+  const visible = arr => arr.filter(x => x && !x.hidden && !x.draft);
+  const out = {};
+  for (const c of COLLECTIONS) out[c] = visible(content[c]);
+  out.posts = out.posts
+    .map(p => ({ ...p, bodyHtml: marked.parse(p.body || '') }))
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  out.photos = out.photos
+    .map(p => (p.post ? { ...p, postHtml: marked.parse(p.post) } : p))
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  out.about = { ...content.about, bodyHtml: marked.parse(content.about.body || '') };
+  out.settings = { ...content.settings };
+  return out;
+}
+
+// ---------- auth ----------
+const sessions = new Map(); // token -> expiry ms
+const failures = new Map(); // ip -> {count, until}
+const sha = s => crypto.createHash('sha256').update(String(s)).digest();
+
+function getCookie(req, name) {
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === name) return decodeURIComponent(v.join('='));
+  }
+  return null;
+}
+function isAuthed(req) {
+  const t = getCookie(req, 'sid');
+  if (!t || !sessions.has(t)) return false;
+  if (sessions.get(t) < Date.now()) { sessions.delete(t); return false; }
+  return true;
+}
+function requireAuth(req, res, next) {
+  if (!isAuthed(req)) return res.status(401).json({ error: 'Not signed in' });
+  // CSRF guard: the admin app always sends this header; cross-site forms cannot.
+  if (req.method !== 'GET' && req.get('X-Admin') !== '1') return res.status(403).json({ error: 'Missing header' });
+  next();
+}
+
+// ---------- app ----------
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', true);
+app.use(express.json({ limit: '5mb' }));
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.set('X-Frame-Options', 'SAMEORIGIN');
+  next();
+});
+
+app.get('/api/content', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.json(publicContent());
+});
+
+app.get('/api/session', (req, res) => res.json({ authed: isAuthed(req) }));
+
+app.post('/api/login', (req, res) => {
+  const ip = req.ip;
+  const f = failures.get(ip) || { count: 0, until: 0 };
+  if (f.until > Date.now()) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+  const ok = crypto.timingSafeEqual(sha(req.body && req.body.password), sha(ADMIN_PASSWORD));
+  if (!ok) {
+    const count = (f.until ? 0 : f.count) + 1; // a lockout that has expired starts the count over
+    failures.set(ip, { count, until: count >= 5 ? Date.now() + 15 * 60 * 1000 : 0 });
+    return res.status(401).json({ error: 'Wrong password' });
+  }
+  failures.delete(ip);
+  const token = crypto.randomBytes(32).toString('hex');
+  const maxAge = SESSION_DAYS * 864e5;
+  sessions.set(token, Date.now() + maxAge);
+  res.set('Set-Cookie', `sid=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge / 1000}${SECURE_COOKIE ? '; Secure' : ''}`);
+  res.json({ ok: true });
+});
+
+app.post('/api/logout', (req, res) => {
+  const t = getCookie(req, 'sid');
+  if (t) sessions.delete(t);
+  res.set('Set-Cookie', 'sid=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0');
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/content', requireAuth, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(content);
+});
+
+app.put('/api/admin/collection/:name', requireAuth, async (req, res) => {
+  const name = req.params.name;
+  if (!COLLECTIONS.includes(name)) return res.status(404).json({ error: 'Unknown collection' });
+  if (!Array.isArray(req.body)) return res.status(400).json({ error: 'Expected a list' });
+  content[name] = req.body
+    .filter(x => x && typeof x === 'object' && !Array.isArray(x))
+    .map(x => ({ ...x, id: typeof x.id === 'string' && x.id ? x.id : newId() }));
+  await saveContent();
+  res.json(content[name]);
+});
+
+app.put('/api/admin/single/:name', requireAuth, async (req, res) => {
+  const name = req.params.name;
+  if (!SINGLES.includes(name)) return res.status(404).json({ error: 'Unknown section' });
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Expected an object' });
+  content[name] = req.body;
+  await saveContent();
+  res.json(content[name]);
+});
+
+app.post('/api/admin/preview', requireAuth, (req, res) => {
+  res.json({ html: marked.parse(String((req.body && req.body.markdown) || '')) });
+});
+
+app.get('/api/admin/export', requireAuth, (req, res) => {
+  res.set('Content-Disposition', `attachment; filename="brumbaugh-content-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.json(content);
+});
+
+// uploads
+const upload = multer({ dest: TMP_DIR, limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024, files: 50 } });
+const IMAGE_TYPES = /^image\/(jpeg|png|webp|gif|avif|heic|heif|tiff)$/;
+const VIDEO_TYPES = /^video\//;
+
+async function processFile(file) {
+  const id = `${new Date().toISOString().slice(0, 10)}-${newId()}`;
+  const ext = (path.extname(file.originalname || '').toLowerCase().replace(/[^.a-z0-9]/g, '') || '').slice(0, 6);
+  if (IMAGE_TYPES.test(file.mimetype) && file.mimetype !== 'image/gif') {
+    try {
+      const img = sharp(file.path, { failOn: 'none' }).rotate(); // rotate() applies EXIF orientation; output has no metadata
+      const meta = await img.metadata();
+      await img.clone().resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true }).webp({ quality: 85 }).toFile(path.join(UPLOAD_DIR, `${id}.webp`));
+      await img.clone().resize({ width: 640, height: 640, fit: 'inside', withoutEnlargement: true }).webp({ quality: 78 }).toFile(path.join(UPLOAD_DIR, `${id}-thumb.webp`));
+      await fsp.rename(file.path, path.join(ORIGINALS_DIR, `${id}${ext || '.img'}`));
+      const big = await sharp(path.join(UPLOAD_DIR, `${id}.webp`)).metadata();
+      return { type: 'image', url: `/uploads/${id}.webp`, thumb: `/uploads/${id}-thumb.webp`, width: big.width, height: big.height, takenAt: exifDate(meta), name: file.originalname };
+    } catch (e) {
+      console.warn('Image processing failed, keeping original:', e.message);
+    }
+  }
+  const kind = VIDEO_TYPES.test(file.mimetype) ? 'video' : (file.mimetype.startsWith('image/') ? 'image' : 'file');
+  const safeExt = ext || (kind === 'video' ? '.mp4' : '');
+  await fsp.rename(file.path, path.join(UPLOAD_DIR, `${id}${safeExt}`));
+  return { type: kind, url: `/uploads/${id}${safeExt}`, thumb: kind === 'image' ? `/uploads/${id}${safeExt}` : '', name: file.originalname };
+}
+
+function exifDate(meta) {
+  // sharp exposes raw EXIF; pull DateTimeOriginal (YYYY:MM:DD) if present
+  if (!meta || !meta.exif) return '';
+  const m = meta.exif.toString('latin1').match(/(\d{4}):(\d{2}):(\d{2}) \d{2}:\d{2}:\d{2}/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+}
+
+app.post('/api/admin/upload', requireAuth, upload.array('files', 50), async (req, res) => {
+  try {
+    const results = [];
+    for (const f of req.files || []) results.push(await processFile(f));
+    res.json(results);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Upload failed: ' + e.message });
+  }
+});
+
+// One-time (repeatable) import from the old GitHub Pages Photo365: entries.json + Cloudinary images.
+// Days that already have a photo here are skipped, so it is safe to run again before switching over.
+const PHOTO365_URL = process.env.PHOTO365_IMPORT_URL || 'https://raw.githubusercontent.com/stephan-brumbaugh/PersonalSite/main/photo365/entries.json';
+const PHOTO365_CLOUD = process.env.PHOTO365_CLOUD_NAME || 'lq3xdpot';
+const PHOTO365_IMG_BASE = process.env.PHOTO365_IMAGE_BASE || `https://res.cloudinary.com/${PHOTO365_CLOUD}/image/upload/`;
+let importing = false;
+
+app.post('/api/admin/import-photo365', requireAuth, async (req, res) => {
+  if (importing) return res.status(409).json({ error: 'An import is already running.' });
+  importing = true;
+  const report = { added: 0, skipped: 0, keptOnCloudinary: 0, errors: [] };
+  try {
+    const r = await fetch(PHOTO365_URL, { cache: 'no-store' });
+    if (!r.ok) throw new Error(`Could not read entries.json (${r.status})`);
+    const json = await r.json();
+    const entries = Array.isArray(json) ? json : (json.entries || []);
+    const have = new Set(content.photos.map(p => p.date));
+    for (const e of entries) {
+      if (!e || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) continue;
+      if (have.has(e.date)) { report.skipped++; continue; }
+      const id = String(e.public_id || '').split('/').map(encodeURIComponent).join('/');
+      const remote = e.url || (id ? `${PHOTO365_IMG_BASE}${e.version ? 'v' + e.version + '/' : ''}${id}` : '');
+      let img = null;
+      if (remote) {
+        try {
+          const ir = await fetch(remote);
+          if (!ir.ok) throw new Error(`image ${ir.status}`);
+          const tmp = path.join(TMP_DIR, `import-${newId()}`);
+          await fsp.writeFile(tmp, Buffer.from(await ir.arrayBuffer()));
+          img = await processFile({ path: tmp, mimetype: (ir.headers.get('content-type') || 'image/jpeg').split(';')[0], originalname: `${e.date}.jpg` });
+        } catch (err) {
+          // Fall back to linking the Cloudinary copy so the day still shows.
+          report.keptOnCloudinary++;
+          report.errors.push(`${e.date}: ${err.message}`);
+          img = { url: remote, thumb: remote.replace('/image/upload/', '/image/upload/c_fill,w_640,h_640,q_auto,f_auto/') };
+        }
+      }
+      content.photos.push({
+        id: newId(), date: e.date, image: img ? img.url : '', thumb: img ? (img.thumb || img.url) : '',
+        caption: e.caption || '', post: e.post || '', importedFrom: 'photo365'
+      });
+      have.add(e.date);
+      report.added++;
+    }
+    await saveContent();
+    res.json(report);
+  } catch (e) {
+    res.status(502).json({ error: e.message, ...report });
+  } finally {
+    importing = false;
+  }
+});
+
+app.use((err, req, res, next) => {
+  if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: `File is larger than ${MAX_UPLOAD_MB} MB` });
+  console.error(err);
+  res.status(500).json({ error: 'Server error' });
+});
+
+app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '365d', immutable: true }));
+app.use('/admin', express.static(path.join(__dirname, 'admin'), { maxAge: 0 }));
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 }));
+
+app.listen(PORT, () => console.log(`brumbaugh.fyi running on :${PORT} (data: ${DATA_DIR})`));

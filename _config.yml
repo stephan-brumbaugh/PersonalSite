@@ -1,0 +1,4 @@
+# GitHub Pages: keep serving the current site from the repo root,
+# and don't publish the new self-hosted app (it runs on TrueNAS instead).
+exclude:
+  - app
