@@ -20,6 +20,7 @@ services:
       SESSION_DAYS: "30"        # how long the editor stays signed in on a device
       MAX_UPLOAD_MB: "1024"     # largest single upload (videos)
       TZ: America/Chicago
+      # GOOGLE_BOOKS_API_KEY: ""  # optional: a free Google Books key gives better book summaries without "429" refusals
     volumes:
       - /mnt/HomeLab/personal-site/data:/data
     deploy:

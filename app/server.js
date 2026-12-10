@@ -334,9 +334,12 @@ function shortSynopsis(text) {
   return (out || plain.slice(0, 330) + '…').trim();
 }
 
+const LOOKUP_HEADERS = { 'User-Agent': 'brumbaugh.fyi personal site (book lookup)' };
+const GOOGLE_KEY = process.env.GOOGLE_BOOKS_API_KEY || ''; // optional; without one Google often answers 429 (too many requests)
+
 async function googleLookup(title, author) {
   const q = [title && `intitle:${title}`, author && `inauthor:${author}`].filter(Boolean).join(' ');
-  const r = await fetch(`${GOOGLE_BOOKS}?q=${encodeURIComponent(q)}&maxResults=8&printType=books`);
+  const r = await fetch(`${GOOGLE_BOOKS}?q=${encodeURIComponent(q)}&maxResults=8&printType=books${GOOGLE_KEY ? '&key=' + encodeURIComponent(GOOGLE_KEY) : ''}`, { headers: LOOKUP_HEADERS });
   if (!r.ok) throw new Error(`Google Books ${r.status}`);
   const j = await r.json();
   return (j.items || []).map(it => {
@@ -351,36 +354,61 @@ async function googleLookup(title, author) {
   });
 }
 
-async function openLibraryLookup(title, author) {
-  const params = new URLSearchParams({ limit: '8', fields: 'key,title,author_name,first_publish_year,isbn,cover_i' });
-  if (title) params.set('title', title);
-  if (author) params.set('author', author);
-  const r = await fetch(`${OPEN_LIBRARY}/search.json?${params}`);
+async function openLibrarySearch(params) {
+  params.set('limit', '8');
+  params.set('fields', 'key,title,subtitle,author_name,first_publish_year,isbn,cover_i');
+  const r = await fetch(`${OPEN_LIBRARY}/search.json?${params}`, { headers: LOOKUP_HEADERS });
   if (!r.ok) throw new Error(`Open Library ${r.status}`);
-  const j = await r.json();
-  const out = (j.docs || []).map(d => ({
-    title: d.title || '', author: (d.author_name || []).join(', '), year: d.first_publish_year ? String(d.first_publish_year) : '',
+  return (await r.json()).docs || [];
+}
+
+async function openLibraryLookup(title, author) {
+  // Strict first, then looser: title+author fields, then one combined search, then the title alone.
+  const tries = [];
+  if (author) tries.push(new URLSearchParams({ title, author }));
+  tries.push(new URLSearchParams({ q: [title, author].filter(Boolean).join(' ') }));
+  if (author) tries.push(new URLSearchParams({ title }));
+  let docs = [];
+  for (const params of tries) { docs = await openLibrarySearch(params); if (docs.length) break; }
+  const out = docs.map(d => ({
+    title: d.title || '', subtitle: d.subtitle || '', author: (d.author_name || []).join(', '), year: d.first_publish_year ? String(d.first_publish_year) : '',
     isbn: (d.isbn || [])[0] || '', synopsis: '', key: d.key,
     cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : ''
   }));
   // Open Library keeps the description on the work page; fetch it for the top results.
-  await Promise.all(out.slice(0, 3).map(async b => {
+  await Promise.all(out.slice(0, 4).map(async b => {
     try {
-      const w = await (await fetch(`${OPEN_LIBRARY}${b.key}.json`)).json();
+      const w = await (await fetch(`${OPEN_LIBRARY}${b.key}.json`, { headers: LOOKUP_HEADERS })).json();
       b.synopsis = shortSynopsis(typeof w.description === 'string' ? w.description : (w.description && w.description.value));
     } catch (e) {}
   }));
   return out.map(({ key, ...b }) => b);
 }
 
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
 app.get('/api/admin/book-lookup', requireAuth, async (req, res) => {
   const title = String(req.query.title || '').trim().slice(0, 200);
   const author = String(req.query.author || '').trim().slice(0, 200);
   if (!title) return res.status(400).json({ error: 'Type the title first.' });
-  let results = [], errors = [];
-  try { results = await googleLookup(title, author); } catch (e) { errors.push(e.message); }
-  if (!results.length) { try { results = await openLibraryLookup(title, author); } catch (e) { errors.push(e.message); } }
-  if (!results.length && errors.length) return res.status(502).json({ error: 'Book lookup failed: ' + errors.join('; ') });
+  let results = [];
+  const errors = [];
+  // Open Library first: free, no key, and doesn't rate-limit like Google's keyless access.
+  try { results = await openLibraryLookup(title, author); } catch (e) { errors.push(e.message); }
+  if (!results.length) {
+    try { results = await googleLookup(title, author); } catch (e) { errors.push(e.message); }
+  } else if (results.slice(0, 4).some(b => !b.synopsis)) {
+    // Borrow Google's (usually better) descriptions for matching titles; skip quietly if Google says no.
+    try {
+      const g = await googleLookup(title, author);
+      for (const b of results) {
+        if (b.synopsis) continue;
+        const m = g.find(x => x.synopsis && norm(x.title) === norm(b.title));
+        if (m) b.synopsis = m.synopsis;
+      }
+    } catch (e) {}
+  }
+  if (!results.length && errors.length >= 2) return res.status(502).json({ error: 'Book lookup failed: ' + errors.join('; ') + '. Try again in a minute.' });
   res.json(results.slice(0, 8));
 });
 

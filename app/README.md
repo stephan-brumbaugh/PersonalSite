@@ -90,6 +90,7 @@ Old links forward automatically (`/photo365`, day share pages, `add.html`, `resu
 | `SECURE_COOKIE` | `true` | `false` only for testing over plain http. |
 | `SESSION_DAYS` | `30` | How long a device stays signed in. |
 | `MAX_UPLOAD_MB` | `1024` | Largest upload. |
+| `GOOGLE_BOOKS_API_KEY` | — | Optional. Book lookup uses Open Library first and borrows Google Books summaries when Google allows it. A free key (Google Cloud console → enable the Books API → create an API key) stops Google refusing with 429. |
 | `PHOTO365_IMPORT_URL` | this repo's `photo365/entries.json` | Where the import reads old posts from. |
 | `PHOTO365_CLOUD_NAME` | `lq3xdpot` | Cloudinary account the old photos are in. |
 
