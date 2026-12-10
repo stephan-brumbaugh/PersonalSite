@@ -49,23 +49,28 @@
   var NAV = [
     { id: '', label: 'Home', key: '1', d: 'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z' },
     { id: 'about', label: 'About', key: '2', d: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0' },
-    { id: 'photo365', label: 'Photo365', key: '3', d: 'M3 8h4l2-3h6l2 3h4v12H3zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z' },
+    { id: 'photo365', label: 'Photo365', key: '3', count: 'photos', d: 'M3 8h4l2-3h6l2 3h4v12H3zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z' },
     { id: 'resume', label: 'Resume', key: '4', d: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7' },
-    { id: 'projects', label: 'Projects', key: '5', d: 'M8 7l-5 5 5 5M16 7l5 5-5 5' },
-    { id: 'writing', label: 'Writing', key: '6', d: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4' }
+    { id: 'projects', label: 'Projects', key: '5', count: 'projects', d: 'M8 7l-5 5 5 5M16 7l5 5-5 5' },
+    { id: 'writing', label: 'Writing', key: '6', count: 'posts', d: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4' }
   ];
   var RESOURCES = [
-    { id: 'bookmarks', label: 'Bookmarks', key: '7', d: 'M6 3h12v18l-6-4-6 4z' },
-    { id: 'goods', label: 'Goods', key: '8', d: 'M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2' },
-    { id: 'talent', label: 'Talent', key: '9', d: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3l-5.5 2.9 1-6.2L3 9.6l6.2-.9z' },
-    { id: 'media', label: 'Media', key: '0', d: 'M4 5h16v14H4zM10 9l5 3-5 3z' }
+    { id: 'bookmarks', label: 'Bookmarks', key: '7', count: 'bookmarks', d: 'M6 3h12v18l-6-4-6 4z' },
+    { id: 'goods', label: 'Goods', key: '8', count: 'goods', d: 'M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2' },
+    { id: 'talent', label: 'Talent', key: '9', count: 'talent', d: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3l-5.5 2.9 1-6.2L3 9.6l6.2-.9z' },
+    { id: 'media', label: 'Media', key: '0', count: 'media', d: 'M4 5h16v14H4zM10 9l5 3-5 3z' }
   ];
   var ALL = NAV.concat(RESOURCES);
 
   function buildNav() {
     function item(n) {
       return h('a', { class: 'nav-item', href: '#/' + n.id, 'data-route': n.id },
-        icon(n.d), h('span', { class: 'grow', text: n.label }), h('span', { class: 'kbd', text: n.key }));
+        icon(n.d), h('span', { class: 'grow', text: n.label }), countBadge(n));
+    }
+    // Badge = how many items the section holds (hidden when it has none or isn't a list).
+    function countBadge(n) {
+      var c = n.count && Array.isArray(DATA[n.count]) ? DATA[n.count].length : 0;
+      return c ? h('span', { class: 'count', 'aria-label': c + ' items', text: String(c) }) : null;
     }
     var m = document.getElementById('nav-main'); m.textContent = ''; NAV.forEach(function (n) { m.appendChild(item(n)); });
     var r = document.getElementById('nav-resources'); r.textContent = ''; RESOURCES.forEach(function (n) { r.appendChild(item(n)); });

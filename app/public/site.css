@@ -65,7 +65,7 @@ main { flex: 1; padding: 32px 0 64px; display: flex; flex-direction: column; gap
 .nav-item:hover { background: var(--hover); color: var(--text); }
 .nav-item[aria-current="page"] { background: var(--hover); color: var(--text); font-weight: 650; }
 .nav-item .grow { flex: 1; }
-.kbd { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; line-height: 18px; }
+.count { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; line-height: 18px; min-width: 22px; text-align: center; }
 
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; height: 60px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .crumb { flex: 1; font-size: 13px; color: var(--muted); }
@@ -82,7 +82,6 @@ main { flex: 1; padding: 32px 0 64px; display: flex; flex-direction: column; gap
   .sidebar { position: fixed; z-index: 20; left: 0; top: 0; bottom: 0; width: min(300px, 86vw); transform: translateX(-102%); transition: transform .2s ease; }
   .sidebar.open { transform: none; box-shadow: 0 0 40px rgba(0,0,0,.25); }
   .scrim { position: fixed; inset: 0; z-index: 15; background: rgba(0,0,0,.35); }
-  .kbd { display: none; }
 }
 
 /* ---------- shared pieces ---------- */

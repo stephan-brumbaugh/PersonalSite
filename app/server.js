@@ -315,6 +315,29 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Server error' });
 });
 
+// ---------- old GitHub Pages addresses ----------
+// Only matters once brumbaugh.fyi itself points here: old links, shared day pages and the
+// old Photo365 phone app forward to the new pages instead of breaking.
+app.get(['/photo365', '/photo365/', '/photo365/index.html'], (req, res) => res.redirect(301, '/#/photo365'));
+app.get('/photo365/add.html', (req, res) => res.redirect(302, '/admin/#photos'));
+app.get('/photo365/day/:file', (req, res) => {
+  const m = /^(\d{4}-\d{2}-\d{2})(\.html)?$/.exec(req.params.file);
+  res.redirect(301, m ? `/#/photo365/day/${m[1]}` : '/#/photo365');
+});
+app.get('/resume.html', (req, res) => res.redirect(301, '/#/resume'));
+// The old Photo365 app installed a service worker that caches its pages on the phone.
+// This replacement removes it and its caches the next time the phone checks for an update.
+app.get('/photo365/sw.js', (req, res) => {
+  res.set({ 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
+  res.send(`self.addEventListener('install', function () { self.skipWaiting(); });
+self.addEventListener('activate', function (e) {
+  e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })
+    .then(function () { return self.registration.unregister(); })
+    .then(function () { return self.clients.matchAll({ type: 'window' }); })
+    .then(function (cs) { cs.forEach(function (c) { c.navigate('/#/photo365'); }); }));
+});`);
+});
+
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '365d', immutable: true }));
 app.use('/admin', express.static(path.join(__dirname, 'admin'), { maxAge: 0 }));
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 }));

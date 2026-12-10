@@ -29,6 +29,9 @@ async function waitUp() {
   await waitUp();
   let r = await fetch(B + '/'); assert.strictEqual(r.status, 200, 'site');
   r = await fetch(B + '/admin/'); assert.strictEqual(r.status, 200, 'admin');
+  r = await fetch(B + '/photo365/day/2026-12-01.html', { redirect: 'manual' });
+  assert.strictEqual(r.headers.get('location'), '/#/photo365/day/2026-12-01', 'old day link forwards');
+  r = await fetch(B + '/photo365/sw.js'); assert.ok((await r.text()).includes('unregister'), 'old service worker is retired');
   r = await fetch(B + '/api/content'); assert.strictEqual(r.status, 200, 'content');
   const c = await r.json();
   assert.ok(c.settings && c.settings.name, 'seed loaded');
