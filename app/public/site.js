@@ -52,7 +52,8 @@
     { id: 'photo365', label: 'Photo365', key: '3', count: 'photos', d: 'M3 8h4l2-3h6l2 3h4v12H3zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z' },
     { id: 'resume', label: 'Resume', key: '4', d: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7' },
     { id: 'projects', label: 'Projects', key: '5', count: 'projects', d: 'M8 7l-5 5 5 5M16 7l5 5-5 5' },
-    { id: 'writing', label: 'Writing', key: '6', count: 'posts', d: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4' }
+    { id: 'writing', label: 'Writing', key: '6', count: 'posts', d: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4' },
+    { id: 'reading', label: 'Reading', count: 'books', d: 'M3 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H3zM21 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7z' }
   ];
   var RESOURCES = [
     { id: 'bookmarks', label: 'Bookmarks', key: '7', count: 'bookmarks', d: 'M6 3h12v18l-6-4-6 4z' },
@@ -253,6 +254,31 @@
     if (lines.length === 1) return h('span', { class: 'muted', style: 'font-size:14px', text: lines[0] });
     return h('ul', { class: 'bullets' }, lines.map(function (l) { return h('li', { text: l }); }));
   }
+  // ---------- books ----------
+  var CURRENT = 'Currently reading';
+  function isAudio(b) { return b.format === 'Audiobook'; }
+  function bookCover(b, cls) {
+    var src = b.cover || (b.isbn ? 'https://covers.openlibrary.org/b/isbn/' + encodeURIComponent(String(b.isbn).replace(/[^0-9Xx]/g, '')) + '-M.jpg' : '');
+    var ph = h('div', { class: 'cover placeholder ' + (cls || ''), text: b.title || '' });
+    if (!src) return ph;
+    var img = h('img', { class: 'cover ' + (cls || ''), src: src, alt: '', loading: 'lazy' });
+    // Open Library returns a 1×1 image when it has no cover; swap in the placeholder then.
+    img.addEventListener('load', function () { if (img.naturalWidth < 10 && img.parentNode) img.parentNode.replaceChild(ph, img); });
+    img.addEventListener('error', function () { if (img.parentNode) img.parentNode.replaceChild(ph, img); });
+    return img;
+  }
+  function stars(n) { n = Number(n) || 0; return n ? h('span', { class: 'stars', 'aria-label': n + ' out of 5', text: '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n) }) : null; }
+  function nowCard(b) {
+    var u = safeUrl(b.link);
+    return h(u ? 'a' : 'div', Object.assign({ class: 'card now-card' }, u ? linkAttrs(u) : {}),
+      bookCover(b),
+      h('div', { class: 'now-info' },
+        h('span', { class: 'tag', text: isAudio(b) ? 'Listening to' : 'Reading' }),
+        h('strong', { text: b.title || 'Untitled' }),
+        b.author ? h('span', { class: 'muted', text: b.author }) : null,
+        b.started ? h('span', { class: 'mono muted', style: 'font-size:12px', text: 'Started ' + niceDate(b.started) }) : null));
+  }
+  function currentBooks() { return (DATA.books || []).filter(function (b) { return b.status === CURRENT; }); }
   function goodsCard(g) {
     return itemCard(g, { badge: g.status, meta: [h('span', { text: g.price || '' })] });
   }
@@ -265,6 +291,7 @@
       return [
         h('section', { class: 'intro' }, h('h1', { text: a.heading || 'Hello' }), a.intro ? h('p', { text: a.intro }) : null),
         photoCard(render),
+        currentBooks().length ? h('section', { class: 'section' }, sectionHead('Now reading', '#/reading', 'Reading history'), h('div', { class: 'now-grid' }, currentBooks().map(nowCard))) : null,
         h('section', { class: 'section' }, sectionHead('Updates'), updatesList((DATA.updates || []).slice(0, 5))),
         h('div', { class: 'grid-2' },
           h('section', { class: 'section' }, sectionHead('Writing', '#/writing', 'All posts'), posts.length ? posts.map(postCard) : empty('No posts yet.')),
@@ -401,6 +428,36 @@
       return [
         h('section', { class: 'intro' }, h('h1', { text: 'Goods' }), h('p', { text: "Handmade at Brumbaugh's Woods and Crafts. Find the booth at spring craft shows, or get in touch." })),
         g.length ? h('div', { class: 'grid-cards' }, g.map(goodsCard)) : empty('Nothing listed right now.')
+      ];
+    },
+    reading: function () {
+      var books = DATA.books || [], s = DATA.settings || {};
+      var cur = books.filter(function (b) { return b.status === CURRENT; });
+      var next = books.filter(function (b) { return b.status === 'Up next'; });
+      var done = books.filter(function (b) { return b.status === 'Finished' || b.status === 'Did not finish'; })
+        .sort(function (a, b) { return String(b.finished || '').localeCompare(String(a.finished || '')); });
+      var years = {}, order = [];
+      done.forEach(function (b) { var y = (b.finished || '').slice(0, 4) || 'Undated'; if (!years[y]) { years[y] = []; order.push(y); } years[y].push(b); });
+      var lib = safeUrl(s.libraryUrl);
+      return [
+        h('section', { class: 'intro' }, h('h1', { text: 'Reading' }), h('p', { text: 'What I’m reading and listening to now, and everything I’ve finished.' }),
+          lib ? h('div', { class: 'btns', style: 'margin-top:6px' }, h('a', Object.assign({ class: 'btn primary' }, linkAttrs(lib)), s.libraryLabel || 'Browse my home library', icon('M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', 16))) : null),
+        h('section', { class: 'section' }, h('h2', { text: 'Now' }), cur.length ? h('div', { class: 'now-grid' }, cur.map(nowCard)) : empty('Nothing on the nightstand right now.')),
+        next.length ? h('section', { class: 'section' }, h('h2', { text: 'Up next' }), h('div', { class: 'now-grid' }, next.map(function (b) { var c = nowCard(b); c.querySelector('.tag').textContent = isAudio(b) ? 'Audiobook' : (b.format || 'Book'); return c; }))) : null,
+        h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { text: 'Finished' }), h('span', { class: 'muted', style: 'font-size:13px', text: done.length ? done.length + ' book' + (done.length === 1 ? '' : 's') : '' })),
+          done.length ? order.map(function (y) {
+            return h('div', { class: 'section', style: 'gap:10px' }, h('span', { class: 'tag', text: y + ' · ' + years[y].length }),
+              h('div', { class: 'card rows' }, years[y].map(function (b) {
+                var u = safeUrl(b.link);
+                return h(u ? 'a' : 'div', Object.assign({ class: 'row book-row' }, u ? linkAttrs(u) : {}),
+                  bookCover(b, 'small'),
+                  h('div', { class: 'body', style: 'flex:1' },
+                    h('strong', { text: b.title || 'Untitled' }),
+                    h('span', { class: 'muted', text: [b.author, b.format, b.status === 'Did not finish' ? 'Did not finish' : (b.finished ? niceDate(b.finished) : '')].filter(Boolean).join(' · ') }),
+                    stars(b.rating),
+                    b.notes ? h('span', { style: 'font-size:14px;margin-top:4px', text: b.notes }) : null));
+              })));
+          }) : empty('No finished books logged yet.'))
       ];
     },
     talent: function () {

@@ -151,6 +151,24 @@
         { key: 'note', type: 'text', label: 'Note (optional)' },
         HIDE
       ] },
+    { id: 'books', label: 'Reading', sort: 'books', title: function (x) { return x.title || 'Untitled'; },
+      sub: function (x) { return [x.author, x.format, x.status === 'Finished' && x.finished ? 'Finished ' + x.finished : x.status].filter(Boolean).join(' · '); },
+      thumb: function (x) { return x.cover || (x.isbn ? 'https://covers.openlibrary.org/b/isbn/' + String(x.isbn).replace(/[^0-9Xx]/g, '') + '-S.jpg' : ''); },
+      pill: function (x) { return x.status === 'Currently reading' ? (x.format === 'Audiobook' ? 'Listening' : 'Reading') : ''; },
+      defaults: function () { return { title: '', author: '', format: 'Book', status: 'Currently reading', isbn: '', cover: '', started: today(), finished: '', rating: '', notes: '', link: '' }; },
+      fields: [
+        { key: 'title', type: 'text', label: 'Title' },
+        { key: 'author', type: 'text', label: 'Author' },
+        { key: 'format', type: 'select', label: 'Format', options: ['Book', 'eBook', 'Audiobook'], hint: 'Audiobooks show as “Listening to” on the home page.' },
+        { key: 'status', type: 'select', label: 'Status', options: ['Currently reading', 'Finished', 'Up next', 'Did not finish'], hint: '“Currently reading” shows on the home page. Switch it to Finished and add the date when you’re done.' },
+        { key: 'started', type: 'date', label: 'Started' },
+        { key: 'finished', type: 'date', label: 'Finished' },
+        { key: 'rating', type: 'select', label: 'Rating', options: ['', '1', '2', '3', '4', '5'] },
+        { key: 'isbn', type: 'text', label: 'ISBN (optional)', hint: 'With an ISBN the cover is filled in from Open Library. Upload your own below to override it.' },
+        { key: 'cover', type: 'image', label: 'Cover (optional)' },
+        { key: 'notes', type: 'textarea', label: 'Notes (optional)', hint: 'A line or two about it. Shows in your reading history.' },
+        { key: 'link', type: 'url', label: 'Link (optional)', hint: 'e.g. the Audible or Goodreads page.' }
+      ] },
     { id: 'talent', label: 'Talent', title: function (x) { return x.name || 'Untitled'; }, sub: function (x) { return x.group || ''; },
       defaults: function () { return { name: '', group: '', detail: '' }; },
       fields: [
@@ -191,7 +209,9 @@
       { key: 'accentDark', type: 'color', label: 'Accent color – dark mode' },
       { key: 'defaultTheme', type: 'select', label: 'Default theme for new visitors', options: ['auto', 'light', 'dark'], hint: 'Auto follows the visitor’s device. Visitors can still switch at the top of the page.' },
       { key: 'photo365Start', type: 'date', label: 'Photo365 start date' },
-      { key: 'footerNote', type: 'text', label: 'Footer note' }
+      { key: 'footerNote', type: 'text', label: 'Footer note' },
+      { key: 'libraryUrl', type: 'url', label: 'Home library link', hint: 'Shown as a button on the Reading page. Leave empty to hide it.' },
+      { key: 'libraryLabel', type: 'text', label: 'Home library button text', hint: 'Default: Browse my home library' }
     ] }
   ];
   function section(id) { return SECTIONS.filter(function (s) { return s.id === id; })[0]; }
@@ -258,6 +278,13 @@
   function sorted(s) {
     var arr = (state.data[s.id] || []).map(function (x, i) { return { x: x, i: i }; });
     if (s.sort === 'dateDesc') arr.sort(function (a, b) { return String(b.x.date || '').localeCompare(String(a.x.date || '')); });
+    if (s.sort === 'books') {
+      var rank = { 'Currently reading': 0, 'Up next': 1 };
+      arr.sort(function (a, b) {
+        var ra = rank[a.x.status] == null ? 2 : rank[a.x.status], rb = rank[b.x.status] == null ? 2 : rank[b.x.status];
+        return ra - rb || String(b.x.finished || b.x.started || '').localeCompare(String(a.x.finished || a.x.started || ''));
+      });
+    }
     return arr;
   }
   function listView(s) {
@@ -425,7 +452,7 @@
       case 'select':
         return h('div', { class: 'field' }, h('label', { for: id, text: f.label }), hint,
           h('select', { id: id, 'aria-describedby': describedBy, onchange: function (e) { set(e.target.value); } },
-            f.options.map(function (o) { var opt = h('option', { value: o, text: o.charAt(0).toUpperCase() + o.slice(1) }); if ((d[f.key] || f.options[0]) === o) opt.selected = true; return opt; })));
+            f.options.map(function (o) { var opt = h('option', { value: o, text: o === '' ? '—' : o.charAt(0).toUpperCase() + o.slice(1) }); if ((d[f.key] || f.options[0]) === o) opt.selected = true; return opt; })));
       case 'color': {
         var txt = h('input', { type: 'text', value: d[f.key] || '', 'aria-label': f.label + ' hex value', style: 'max-width:140px', oninput: function (e) { if (/^#[0-9a-f]{6}$/i.test(e.target.value)) { set(e.target.value); pick.value = e.target.value; } } });
         var pick = h('input', { type: 'color', id: id, value: d[f.key] || '#9A4F18', oninput: function (e) { set(e.target.value); txt.value = e.target.value; } });

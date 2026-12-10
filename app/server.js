@@ -23,7 +23,7 @@ const SECURE_COOKIE = process.env.SECURE_COOKIE !== 'false';
 const SESSION_DAYS = Number(process.env.SESSION_DAYS || 30);
 const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 1024);
 
-const COLLECTIONS = ['links', 'updates', 'posts', 'projects', 'bookmarks', 'goods', 'talent', 'media', 'photos', 'resume'];
+const COLLECTIONS = ['links', 'updates', 'posts', 'projects', 'bookmarks', 'goods', 'talent', 'media', 'photos', 'resume', 'books'];
 const SINGLES = ['about', 'settings'];
 
 // ---------- content store ----------
