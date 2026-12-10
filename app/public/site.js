@@ -268,7 +268,7 @@
     return img;
   }
   function stars(n) { n = Number(n) || 0; return n ? h('span', { class: 'stars', 'aria-label': n + ' out of 5', text: '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n) }) : null; }
-  function nowCard(b) {
+  function nowCard(b, full) {
     var u = safeUrl(b.link);
     return h(u ? 'a' : 'div', Object.assign({ class: 'card now-card' }, u ? linkAttrs(u) : {}),
       bookCover(b),
@@ -276,6 +276,7 @@
         h('span', { class: 'tag', text: isAudio(b) ? 'Listening to' : 'Reading' }),
         h('strong', { text: b.title || 'Untitled' }),
         b.author ? h('span', { class: 'muted', text: b.author }) : null,
+        b.synopsis ? h('p', { class: 'synopsis' + (full ? ' full' : ''), text: b.synopsis }) : null,
         b.started ? h('span', { class: 'mono muted', style: 'font-size:12px', text: 'Started ' + niceDate(b.started) }) : null));
   }
   function currentBooks() { return (DATA.books || []).filter(function (b) { return b.status === CURRENT; }); }
@@ -442,7 +443,7 @@
       return [
         h('section', { class: 'intro' }, h('h1', { text: 'Reading' }), h('p', { text: 'What I’m reading and listening to now, and everything I’ve finished.' }),
           lib ? h('div', { class: 'btns', style: 'margin-top:6px' }, h('a', Object.assign({ class: 'btn primary' }, linkAttrs(lib)), s.libraryLabel || 'Browse my home library', icon('M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', 16))) : null),
-        h('section', { class: 'section' }, h('h2', { text: 'Now' }), cur.length ? h('div', { class: 'now-grid' }, cur.map(nowCard)) : empty('Nothing on the nightstand right now.')),
+        h('section', { class: 'section' }, h('h2', { text: 'Now' }), cur.length ? h('div', { class: 'now-grid' }, cur.map(function (b) { return nowCard(b, true); })) : empty('Nothing on the nightstand right now.')),
         next.length ? h('section', { class: 'section' }, h('h2', { text: 'Up next' }), h('div', { class: 'now-grid' }, next.map(function (b) { var c = nowCard(b); c.querySelector('.tag').textContent = isAudio(b) ? 'Audiobook' : (b.format || 'Book'); return c; }))) : null,
         h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { text: 'Finished' }), h('span', { class: 'muted', style: 'font-size:13px', text: done.length ? done.length + ' book' + (done.length === 1 ? '' : 's') : '' })),
           done.length ? order.map(function (y) {

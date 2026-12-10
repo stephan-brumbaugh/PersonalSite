@@ -315,6 +315,103 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Server error' });
 });
 
+// ---------- book lookup (cover + short synopsis) ----------
+// Only runs when you press "Find cover & synopsis" in the editor. Google Books first, Open Library as a fallback.
+const GOOGLE_BOOKS = process.env.BOOKS_API_URL || 'https://www.googleapis.com/books/v1/volumes';
+const OPEN_LIBRARY = process.env.OPENLIBRARY_URL || 'https://openlibrary.org';
+const COVER_HOSTS = (process.env.COVER_HOSTS || 'books.google.com,books.googleusercontent.com,covers.openlibrary.org,archive.org').split(',');
+
+function shortSynopsis(text) {
+  const plain = String(text || '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '')
+    .replace(/&(mdash|ndash|hellip|rsquo|lsquo|rdquo|ldquo|quot|apos|nbsp|amp);/g, (m, n) =>
+      ({ mdash: '—', ndash: '–', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', quot: '"', apos: "'", nbsp: ' ', amp: '&' }[n]))
+    .replace(/&#(x[0-9a-f]+|\d+);/gi, (m, n) => String.fromCodePoint(n[0].toLowerCase() === 'x' ? parseInt(n.slice(1), 16) : Number(n)))
+    .replace(/\s+/g, ' ').trim();
+  if (plain.length <= 340) return plain;
+  const sentences = plain.match(/[^.!?]+[.!?]+["')\]]*\s*/g) || [plain];
+  let out = '';
+  for (const s of sentences) { if ((out + s).length > 340 && out) break; out += s; }
+  return (out || plain.slice(0, 330) + '…').trim();
+}
+
+async function googleLookup(title, author) {
+  const q = [title && `intitle:${title}`, author && `inauthor:${author}`].filter(Boolean).join(' ');
+  const r = await fetch(`${GOOGLE_BOOKS}?q=${encodeURIComponent(q)}&maxResults=8&printType=books`);
+  if (!r.ok) throw new Error(`Google Books ${r.status}`);
+  const j = await r.json();
+  return (j.items || []).map(it => {
+    const v = it.volumeInfo || {};
+    const ids = v.industryIdentifiers || [];
+    const isbn = ((ids.find(i => i.type === 'ISBN_13') || ids.find(i => i.type === 'ISBN_10') || {}).identifier) || '';
+    const links = v.imageLinks || {};
+    let cover = links.extraLarge || links.large || links.medium || links.thumbnail || links.smallThumbnail || '';
+    cover = cover.replace(/^http:/, 'https:').replace(/&edge=curl/, '');
+    if (!cover && isbn) cover = `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`;
+    return { title: v.title || '', subtitle: v.subtitle || '', author: (v.authors || []).join(', '), year: String(v.publishedDate || '').slice(0, 4), isbn, synopsis: shortSynopsis(v.description), cover };
+  });
+}
+
+async function openLibraryLookup(title, author) {
+  const params = new URLSearchParams({ limit: '8', fields: 'key,title,author_name,first_publish_year,isbn,cover_i' });
+  if (title) params.set('title', title);
+  if (author) params.set('author', author);
+  const r = await fetch(`${OPEN_LIBRARY}/search.json?${params}`);
+  if (!r.ok) throw new Error(`Open Library ${r.status}`);
+  const j = await r.json();
+  const out = (j.docs || []).map(d => ({
+    title: d.title || '', author: (d.author_name || []).join(', '), year: d.first_publish_year ? String(d.first_publish_year) : '',
+    isbn: (d.isbn || [])[0] || '', synopsis: '', key: d.key,
+    cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : ''
+  }));
+  // Open Library keeps the description on the work page; fetch it for the top results.
+  await Promise.all(out.slice(0, 3).map(async b => {
+    try {
+      const w = await (await fetch(`${OPEN_LIBRARY}${b.key}.json`)).json();
+      b.synopsis = shortSynopsis(typeof w.description === 'string' ? w.description : (w.description && w.description.value));
+    } catch (e) {}
+  }));
+  return out.map(({ key, ...b }) => b);
+}
+
+app.get('/api/admin/book-lookup', requireAuth, async (req, res) => {
+  const title = String(req.query.title || '').trim().slice(0, 200);
+  const author = String(req.query.author || '').trim().slice(0, 200);
+  if (!title) return res.status(400).json({ error: 'Type the title first.' });
+  let results = [], errors = [];
+  try { results = await googleLookup(title, author); } catch (e) { errors.push(e.message); }
+  if (!results.length) { try { results = await openLibraryLookup(title, author); } catch (e) { errors.push(e.message); } }
+  if (!results.length && errors.length) return res.status(502).json({ error: 'Book lookup failed: ' + errors.join('; ') });
+  res.json(results.slice(0, 8));
+});
+
+// Downloads a chosen cover onto the NAS so the site doesn't depend on the book sites staying up.
+app.post('/api/admin/fetch-image', requireAuth, async (req, res) => {
+  let u;
+  try { u = new URL(String((req.body && req.body.url) || '')); } catch (e) { return res.status(400).json({ error: 'Bad image address' }); }
+  const allowed = x => (x.protocol === 'https:' || process.env.ALLOW_HTTP_COVERS === 'true') && COVER_HOSTS.some(h => x.hostname === h || x.hostname.endsWith('.' + h));
+  if (!allowed(u)) return res.status(400).json({ error: 'Covers can only be fetched from Google Books or Open Library.' });
+  try {
+    // Follow redirects by hand so every hop stays on the allowed hosts (Open Library covers redirect to archive.org).
+    let r;
+    for (let hop = 0; hop < 5; hop++) {
+      r = await fetch(u, { redirect: 'manual' });
+      if (r.status < 300 || r.status >= 400) break;
+      u = new URL(r.headers.get('location') || '', u);
+      if (!allowed(u)) throw new Error('redirected off the book sites');
+    }
+    if (!r.ok) throw new Error(`cover ${r.status}`);
+    const type = (r.headers.get('content-type') || '').split(';')[0];
+    if (!type.startsWith('image/')) throw new Error('not an image');
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 1000) throw new Error('no cover available');
+    const tmp = path.join(TMP_DIR, `cover-${newId()}`);
+    await fsp.writeFile(tmp, buf);
+    res.json(await processFile({ path: tmp, mimetype: type, originalname: 'cover.jpg' }));
+  } catch (e) {
+    res.status(502).json({ error: 'Could not download the cover (' + e.message + ').' });
+  }
+});
+
 // ---------- old GitHub Pages addresses ----------
 // Only matters once brumbaugh.fyi itself points here: old links, shared day pages and the
 // old Photo365 phone app forward to the new pages instead of breaking.

@@ -121,3 +121,12 @@ textarea.md { min-height: 320px; font-family: var(--mono); font-size: 14px; }
 
 .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; pointer-events: none; padding: 10px 16px; border-radius: 10px; background: var(--text); color: var(--bg); font-weight: 600; font-size: 14px; transition: all .2s; z-index: 50; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* book lookup */
+.lookup-results { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.lookup-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: left; cursor: pointer; }
+.lookup-item:hover { border-color: var(--accent); }
+.lookup-item img, .lookup-nocover { width: 48px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; flex: none; background: var(--accent-soft); }
+.lookup-nocover { display: grid; place-items: center; font-size: 10px; color: var(--muted); text-align: center; }
+.lookup-item .txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lookup-syn { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

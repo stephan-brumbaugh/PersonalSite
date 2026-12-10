@@ -155,17 +155,19 @@
       sub: function (x) { return [x.author, x.format, x.status === 'Finished' && x.finished ? 'Finished ' + x.finished : x.status].filter(Boolean).join(' · '); },
       thumb: function (x) { return x.cover || (x.isbn ? 'https://covers.openlibrary.org/b/isbn/' + String(x.isbn).replace(/[^0-9Xx]/g, '') + '-S.jpg' : ''); },
       pill: function (x) { return x.status === 'Currently reading' ? (x.format === 'Audiobook' ? 'Listening' : 'Reading') : ''; },
-      defaults: function () { return { title: '', author: '', format: 'Book', status: 'Currently reading', isbn: '', cover: '', started: today(), finished: '', rating: '', notes: '', link: '' }; },
+      defaults: function () { return { title: '', author: '', synopsis: '', format: 'Book', status: 'Currently reading', isbn: '', cover: '', started: today(), finished: '', rating: '', notes: '', link: '' }; },
       fields: [
         { key: 'title', type: 'text', label: 'Title' },
         { key: 'author', type: 'text', label: 'Author' },
+        { key: '_lookup', type: 'booklookup' },
+        { key: 'synopsis', type: 'textarea', label: 'Synopsis', hint: 'Filled in by Find cover & synopsis. Edit or shorten it however you like.' },
         { key: 'format', type: 'select', label: 'Format', options: ['Book', 'eBook', 'Audiobook'], hint: 'Audiobooks show as “Listening to” on the home page.' },
         { key: 'status', type: 'select', label: 'Status', options: ['Currently reading', 'Finished', 'Up next', 'Did not finish'], hint: '“Currently reading” shows on the home page. Switch it to Finished and add the date when you’re done.' },
         { key: 'started', type: 'date', label: 'Started' },
         { key: 'finished', type: 'date', label: 'Finished' },
         { key: 'rating', type: 'select', label: 'Rating', options: ['', '1', '2', '3', '4', '5'] },
-        { key: 'isbn', type: 'text', label: 'ISBN (optional)', hint: 'With an ISBN the cover is filled in from Open Library. Upload your own below to override it.' },
-        { key: 'cover', type: 'image', label: 'Cover (optional)' },
+        { key: 'isbn', type: 'text', label: 'ISBN (optional)', hint: 'Filled in by the lookup. If there’s no cover below, the site tries Open Library with this.' },
+        { key: 'cover', type: 'image', label: 'Cover', hint: 'Filled in by the lookup, or upload a photo of your own copy.' },
         { key: 'notes', type: 'textarea', label: 'Notes (optional)', hint: 'A line or two about it. Shows in your reading history.' },
         { key: 'link', type: 'url', label: 'Link (optional)', hint: 'e.g. the Audible or Goodreads page.' }
       ] },
@@ -458,6 +460,7 @@
         var pick = h('input', { type: 'color', id: id, value: d[f.key] || '#9A4F18', oninput: function (e) { set(e.target.value); txt.value = e.target.value; } });
         return h('div', { class: 'field' }, h('label', { for: id, text: f.label }), hint, h('div', { class: 'color-row' }, pick, txt));
       }
+      case 'booklookup': return bookLookupField(d);
       case 'image': return imageField(f, d, id, hint);
       case 'media': return mediaField(f, d, id);
       case 'markdown': return markdownField(f, d, id, hint);
@@ -469,6 +472,42 @@
     }
   }
 
+  // "Find cover & synopsis": searches by the title/author typed above, you pick the right match.
+  function bookLookupField(d) {
+    var results = h('div', { class: 'lookup-results', 'aria-live': 'polite' });
+    var btn = h('button', { class: 'btn small', type: 'button' }, icon('M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', 14), 'Find cover & synopsis');
+    function pick(b) {
+      results.textContent = 'Getting the cover…';
+      d.title = b.title || d.title; d.author = b.author || d.author; d.isbn = b.isbn || d.isbn;
+      if (b.synopsis) d.synopsis = b.synopsis;
+      state.dirty = true;
+      var done = function () { render(); };
+      if (!b.cover) { toast('Filled in. No cover was found for this one.'); return done(); }
+      api('POST', '/api/admin/fetch-image', { url: b.cover })
+        .then(function (r) { d.cover = r.thumb || r.url; toast('Cover and synopsis added'); })
+        .catch(function (e) { toast(e.message); })
+        .then(done);
+    }
+    btn.addEventListener('click', function () {
+      if (!d.title) { toast('Type the title first'); return; }
+      btn.disabled = true; results.textContent = 'Searching…';
+      api('GET', '/api/admin/book-lookup?title=' + encodeURIComponent(d.title) + '&author=' + encodeURIComponent(d.author || ''))
+        .then(function (list) {
+          results.textContent = '';
+          if (!list.length) { results.textContent = 'No matches. Check the spelling, or try without the author.'; return; }
+          add(results, h('span', { class: 'hint', text: 'Pick the right one:' }));
+          list.forEach(function (b) {
+            add(results, h('button', { class: 'lookup-item', type: 'button', onclick: function () { pick(b); } },
+              b.cover ? h('img', { src: b.cover, alt: '', loading: 'lazy' }) : h('span', { class: 'lookup-nocover', text: 'No cover' }),
+              h('span', { class: 'txt' }, h('strong', { text: b.title + (b.subtitle ? ': ' + b.subtitle : '') }), h('span', { class: 'muted', text: [b.author, b.year].filter(Boolean).join(' · ') }),
+                b.synopsis ? h('span', { class: 'lookup-syn', text: b.synopsis }) : null)));
+          });
+        })
+        .catch(function (e) { results.textContent = e.message; })
+        .then(function () { btn.disabled = false; });
+    });
+    return h('div', { class: 'field' }, h('div', { class: 'btns' }, btn), results);
+  }
   function imageField(f, d, id, hint) {
     var wrap = h('div', { class: 'field' });
     var bar = progressBar(); bar.style.display = 'none';

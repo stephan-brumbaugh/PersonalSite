@@ -181,6 +181,8 @@ a.now-card:hover { border-color: var(--accent); color: inherit; }
 .cover.placeholder { display: grid; place-items: center; padding: 6px; font-size: 10px; line-height: 1.2; text-align: center; overflow: hidden; color: var(--muted); }
 .cover.small { width: 44px; }
 .book-row { align-items: flex-start; }
+.synopsis { margin-top: 4px; font-size: 14px; line-height: 1.5; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.synopsis.full { display: block; }
 .stars { color: var(--accent); letter-spacing: 2px; font-size: 14px; }
 
 /* lightbox */
