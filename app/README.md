@@ -41,17 +41,30 @@ If it says `No such container`, the image never downloaded. See the next paragra
 
 If the install says the image can't be pulled ("denied" or "unauthorized"), the package isn't public yet. On GitHub go to your profile → **Packages → personal-site → Package settings → Change visibility → Public**. This only needs doing once.
 
-## Switch brumbaugh.fyi over (when you're happy with it)
+## Putting it on the internet
 
-With the os-caddy plugin on OPNsense:
+Do it in two stages, so the old Photo365 phone app keeps working until you're ready to retire it.
 
-1. **Services → Caddy Web Server → Reverse Proxy → Domains:** add `brumbaugh.fyi`.
-2. **Handlers:** point it at `<truenas-ip>` port `13110`.
-3. **DNS:** change `brumbaugh.fyi`'s records from GitHub Pages to your home's public IP. If your IP changes, use dynamic DNS (OPNsense's os-ddclient).
-4. **Firewall:** allow WAN TCP 80 and 443 to the firewall. Move the OPNsense web GUI off 443 first (**System → Settings → Administration**).
-5. **GitHub:** in the repo's **Settings → Pages**, remove the custom domain (or turn Pages off), so GitHub stops claiming `brumbaugh.fyi`.
+**Stage 1: `new.brumbaugh.fyi`.** Put the new site on a subdomain through Caddy on OPNsense. `brumbaugh.fyi` and its Photo365 app stay on GitHub Pages, untouched.
 
-**Recommended:** in the Caddy plugin, add an access list for the paths `/admin*` and `/api/admin*` that only allows your LAN and VPN. The editor can then only be reached from home or over your VPN. It has its own password and locks out an address after 5 wrong tries, but this adds a second layer.
+1. Move the OPNsense web GUI off ports 80/443 (**System → Settings → Administration**: TCP Port 8443, tick *Disable web GUI redirect rule*).
+2. Install **os-caddy** (**System → Firmware → Plugins**).
+3. **Firewall → Rules → WAN** and **LAN**: allow TCP 80 and TCP/UDP 443 to *This Firewall*. Don't port-forward anything to TrueNAS.
+4. At your DNS host, add an A record `new` pointing to your home's public IP. Leave the existing brumbaugh.fyi records alone.
+5. **Services → Caddy Web Server → General Settings**: Enabled, set *Acme Email*, Apply.
+6. **Reverse Proxy → Domains**: `https://` `new.brumbaugh.fyi`, Certificate *Auto HTTPS*.
+7. **Reverse Proxy → Handlers**: domain `https://new.brumbaugh.fyi`, upstream `http://<truenas-ip>` port `13110`. Save and Apply.
+8. Optional but recommended: an Access List (**Reverse Proxy → HTTP Access → Access Lists**) with your LAN and VPN subnets, applied to extra handlers for `/admin*`, `/api/admin*` and `/api/login`, so the editor only answers from home or over VPN.
+9. In the TrueNAS app, make sure `SECURE_COOKIE` is `"true"`.
+
+**Stage 2: `brumbaugh.fyi` itself (later).** When you're ready to post Photo365 from the new editor instead of the old app:
+
+1. In the editor, run **Photo365 → Import from the old site** one last time.
+2. In Caddy, add a domain for `brumbaugh.fyi` (and `www.brumbaugh.fyi` if you use it) with the same handler(s).
+3. At your DNS host, replace GitHub Pages' records for `brumbaugh.fyi` with your home IP.
+4. In the repo's **Settings → Pages**, remove the custom domain.
+
+Old links forward automatically (`/photo365`, day share pages, `add.html`, `resume.html`). The old phone app removes itself the next time it opens. Add `https://brumbaugh.fyi/admin` to your home screen in its place.
 
 ## Using the editor
 
