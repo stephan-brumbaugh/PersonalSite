@@ -216,6 +216,69 @@
           h('a', { class: 'btn', href: '#/photo365/grid', text: 'Gallery' }))));
   }
 
+  // ---------- Photo365 timeline: every week since the first photo in one continuous grid ----------
+  // Newest week at the top. A month appears once it starts; a thin line steps around each month change,
+  // and the month's name sits in the left margin at the top of that month.
+  var TIMELINE_NEWEST_FIRST = true;
+  function timeline() {
+    var map = photoMap();
+    var dates = Object.keys(map).sort();
+    var first = parseYmd(dates[0]);
+    var start = parseYmd((DATA.settings || {}).photo365Start) || first;
+    var today = new Date(); today = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    var todayS = ymd(today);
+    var monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+    function dayNum(d) { return Math.round((d - start) / 864e5) + 1; }
+    var begin = addDays(first, -first.getDay());
+    var end = addDays(monthEnd, 6 - monthEnd.getDay());
+    var weeks = [];
+    for (var w = new Date(begin); w <= end; w = addDays(w, 7)) weeks.push(new Date(w));
+    var newest = TIMELINE_NEWEST_FIRST;
+    if (newest) weeks.reverse();
+
+    var grid = h('div', { class: 'tl card', role: 'grid', 'aria-label': 'Every day of Photo365' },
+      h('div', { class: 'tl-head', role: 'row', 'aria-hidden': 'true' }, h('span'), ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(function (d) { return h('span', { text: d }); })));
+
+    weeks.forEach(function (ws) {
+      var gutter = h('div', { class: 'tl-gutter' });
+      var row = h('div', { class: 'tl-row', role: 'row' }, gutter);
+      for (var i = 0; i < 7; i++) {
+        var d = addDays(ws, i);
+        var inRange = d <= monthEnd && d >= begin;
+        var last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+        // the month flag: at the top of each month as you read it
+        var flagHere = inRange && (newest ? d.getDate() === last.getDate() : (d.getDate() === 1 || (ws.getTime() === begin.getTime() && i === 6)));
+        if (flagHere && !gutter.firstChild) {
+          var mFirst = new Date(d.getFullYear(), d.getMonth(), 1);
+          var kind = last < start ? 'Practice' : (mFirst < start ? 'Practice → Day 1' : 'Days ' + dayNum(mFirst) + '–' + dayNum(last));
+          gutter.appendChild(h('div', { class: 'tl-flag' },
+            h('b', { text: MONTHS[d.getMonth()].slice(0, 3) }), h('span', { class: 'tl-yr', text: String(d.getFullYear()) }), h('span', { class: 'tl-kind', text: kind })));
+        }
+        var cell = h('div', { class: 'tl-wrap', role: 'gridcell' });
+        if (inRange) {
+          var above = addDays(d, newest ? 7 : -7), left = addDays(d, -1);
+          var aboveShown = newest ? above <= monthEnd : above >= begin;
+          if (aboveShown && above.getMonth() !== d.getMonth()) cell.classList.add('tl-bt');
+          if (i > 0 && left.getMonth() !== d.getMonth()) cell.classList.add('tl-bl');
+          cell.appendChild(timelineDay(d, map[ymd(d)], ymd(d) === todayS, d > today, d < first));
+        }
+        row.appendChild(cell);
+      }
+      grid.appendChild(row);
+    });
+    return grid;
+  }
+  function timelineDay(d, p, isToday, isFuture, beforeFirst) {
+    var label = [h('span', { class: 'tl-n', text: String(d.getDate()) }),
+      d.getDate() === 1 ? h('span', { class: 'tl-mon', text: MONTHS[d.getMonth()].slice(0, 3).toUpperCase() }) : null];
+    var cls = 'tl-day' + (isToday ? ' today' : '');
+    if (p) {
+      return h('button', { type: 'button', class: cls + ' photo', 'aria-label': niceDate(p.date) + (p.caption ? ': ' + p.caption : ''), onclick: function () { openPhoto(p); } },
+        h('img', { src: p.thumb || p.image, alt: '', loading: 'lazy' }), label);
+    }
+    return h('div', { class: cls + (isFuture ? ' future' : (isToday ? '' : ' blank')), 'aria-label': niceDate(ymd(d)) + (isToday ? ', today, no photo yet' : '') }, label);
+  }
   // ---------- pages ----------
   function sectionHead(title, link, linkText) {
     return h('div', { class: 'section-head' }, h('h2', { text: title }), link ? h('a', { href: link, text: linkText }) : null);
@@ -335,12 +398,15 @@
           pager
         ];
       }
-      var view = sub === 'grid' ? 'grid' : 'calendar';
+      var view = sub === 'grid' ? 'grid' : (sub === 'timeline' ? 'timeline' : 'calendar');
       var tabs = h('div', { class: 'tabs', role: 'tablist' },
         h('button', { role: 'tab', 'aria-selected': String(view === 'calendar'), onclick: function () { location.hash = '#/photo365'; } }, 'Calendar'),
+        h('button', { role: 'tab', 'aria-selected': String(view === 'timeline'), onclick: function () { location.hash = '#/photo365/timeline'; } }, 'Timeline'),
         h('button', { role: 'tab', 'aria-selected': String(view === 'grid'), onclick: function () { location.hash = '#/photo365/grid'; } }, 'Gallery'));
       var body;
-      if (view === 'grid') {
+      if (view === 'timeline') {
+        body = ph.length ? timeline() : empty('No photos yet.');
+      } else if (view === 'grid') {
         body = ph.length ? h('div', { class: 'photo-grid' }, ph.slice().reverse().map(function (p) {
           return h('button', { type: 'button', 'aria-label': niceDate(p.date), onclick: function () { openPhoto(p); } }, h('img', { src: p.thumb || p.image, alt: p.caption || '', loading: 'lazy' }));
         })) : empty('No photos yet.');
