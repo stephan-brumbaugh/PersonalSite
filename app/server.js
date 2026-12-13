@@ -364,57 +364,93 @@ app.post('/api/admin/upload', requireAuth, upload.array('files', 50), async (req
   }
 });
 
-// One-time (repeatable) import from the old GitHub Pages Photo365: entries.json + Cloudinary images.
-// Days that already have a photo here are skipped, so it is safe to run again before switching over.
-const PHOTO365_URL = process.env.PHOTO365_IMPORT_URL || 'https://raw.githubusercontent.com/stephan-brumbaugh/PersonalSite/main/photo365/entries.json';
+// ---------- Photo365: the original phone app stays in charge ----------
+// The Photo365 app (photo365/ in the GitHub repo) saves posts to entries.json on GitHub and photos to Cloudinary.
+// This server shows that app unchanged at /photo365/, and copies its posts into this site's Photo365 every few
+// minutes so the home page, calendar and timeline stay current. Edits and deletions in the app carry over too.
+const LEGACY_REPO = process.env.PHOTO365_REPO || 'stephan-brumbaugh/PersonalSite';
+const LEGACY_BRANCH = process.env.PHOTO365_BRANCH || 'main';
 const PHOTO365_CLOUD = process.env.PHOTO365_CLOUD_NAME || 'lq3xdpot';
 const PHOTO365_IMG_BASE = process.env.PHOTO365_IMAGE_BASE || `https://res.cloudinary.com/${PHOTO365_CLOUD}/image/upload/`;
-let importing = false;
+const SYNC_MINUTES = Number(process.env.PHOTO365_SYNC_MINUTES || 5);
 
-app.post('/api/admin/import-photo365', requireAuth, async (req, res) => {
-  if (importing) return res.status(409).json({ error: 'An import is already running.' });
-  importing = true;
-  const report = { added: 0, skipped: 0, keptOnCloudinary: 0, errors: [] };
+// Newest commit on the branch, from git's own endpoint (no API rate limit). Files are then read at that exact
+// commit, so a post shows up as soon as it is committed instead of waiting out GitHub's 5-minute file cache.
+let headSha = { sha: '', at: 0 };
+async function latestSha() {
+  if (headSha.sha && Date.now() - headSha.at < 20000) return headSha.sha;
   try {
-    const r = await fetch(PHOTO365_URL, { cache: 'no-store' });
+    const r = await fetch(`https://github.com/${LEGACY_REPO}.git/info/refs?service=git-upload-pack`, { headers: { 'User-Agent': 'git/2.40 brumbaugh.fyi' } });
+    const t = await r.text();
+    const m = t.match(new RegExp(`([0-9a-f]{40}) refs/heads/${LEGACY_BRANCH}\\b`));
+    if (m) headSha = { sha: m[1], at: Date.now() };
+  } catch (e) { /* fall back to the last known commit, or the branch name */ }
+  return headSha.sha || LEGACY_BRANCH;
+}
+function rawUrl(sha, file) { return `https://raw.githubusercontent.com/${LEGACY_REPO}/${sha}/${file.replace(/^\/+/, '')}`; }
+
+let syncing = null;
+async function syncPhoto365() {
+  if (syncing) return syncing;
+  syncing = (async () => {
+    const report = { added: 0, updated: 0, removed: 0, keptOnCloudinary: 0, errors: [] };
+    const sha = await latestSha();
+    const r = await fetch(process.env.PHOTO365_IMPORT_URL || rawUrl(sha, 'photo365/entries.json'), { cache: 'no-store' });
     if (!r.ok) throw new Error(`Could not read entries.json (${r.status})`);
     const json = await r.json();
-    const entries = Array.isArray(json) ? json : (json.entries || []);
-    const have = new Set(content.photos.map(p => p.date));
+    const entries = (Array.isArray(json) ? json : (json.entries || [])).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.date || ''));
+    const byDate = new Map(content.photos.map(p => [p.date, p]));
+    let changed = false;
     for (const e of entries) {
-      if (!e || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) continue;
-      if (have.has(e.date)) { report.skipped++; continue; }
       const id = String(e.public_id || '').split('/').map(encodeURIComponent).join('/');
       const remote = e.url || (id ? `${PHOTO365_IMG_BASE}${e.version ? 'v' + e.version + '/' : ''}${id}` : '');
-      let img = null;
-      if (remote) {
+      const source = remote;
+      const have = byDate.get(e.date);
+      if (have && have.importedFrom !== 'photo365') continue;          // a day you made in this editor wins
+      const isLocal = have && have.image && !/^https?:/.test(have.image);
+      const sameImage = have && (have.source === source || (!have.source && isLocal)); // earlier one-time imports had no source
+      if (sameImage && isLocal && (have.caption || '') === (e.caption || '') && (have.post || '') === (e.post || '') && have.source === source) continue;
+      let image = have ? have.image : '', thumb = have ? have.thumb : '';
+      if (remote && !(sameImage && isLocal)) {                           // new or replaced photo, or a download that failed last time
         try {
           const ir = await fetch(remote);
           if (!ir.ok) throw new Error(`image ${ir.status}`);
           const tmp = path.join(TMP_DIR, `import-${newId()}`);
           await fsp.writeFile(tmp, Buffer.from(await ir.arrayBuffer()));
-          img = await processFile({ path: tmp, mimetype: (ir.headers.get('content-type') || 'image/jpeg').split(';')[0], originalname: `${e.date}.jpg` });
+          const img = await processFile({ path: tmp, mimetype: (ir.headers.get('content-type') || 'image/jpeg').split(';')[0], originalname: `${e.date}.jpg` });
+          image = img.url; thumb = img.thumb || img.url;
         } catch (err) {
-          // Fall back to linking the Cloudinary copy so the day still shows.
           report.keptOnCloudinary++;
           report.errors.push(`${e.date}: ${err.message}`);
-          img = { url: remote, thumb: remote.replace('/image/upload/', '/image/upload/c_fill,w_640,h_640,q_auto,f_auto/') };
+          image = remote; thumb = remote.replace('/image/upload/', '/image/upload/c_fill,w_640,h_640,q_auto,f_auto/');
         }
       }
-      content.photos.push({
-        id: newId(), date: e.date, image: img ? img.url : '', thumb: img ? (img.thumb || img.url) : '',
-        caption: e.caption || '', post: e.post || '', importedFrom: 'photo365'
-      });
-      have.add(e.date);
-      report.added++;
+      const item = { id: have ? have.id : newId(), date: e.date, image, thumb, caption: e.caption || '', post: e.post || '', importedFrom: 'photo365', source };
+      if (have) { content.photos[content.photos.indexOf(have)] = item; report.updated++; }
+      else { content.photos.push(item); report.added++; }
+      byDate.set(e.date, item);
+      changed = true;
     }
-    await saveContent();
-    res.json(report);
-  } catch (e) {
-    res.status(502).json({ error: e.message, ...report });
-  } finally {
-    importing = false;
-  }
+    // A day deleted in the app disappears here too (only days that came from the app).
+    const live = new Set(entries.map(e => e.date));
+    const before = content.photos.length;
+    content.photos = content.photos.filter(p => p.importedFrom !== 'photo365' || live.has(p.date));
+    report.removed = before - content.photos.length;
+    if (report.removed) changed = true;
+    if (changed) await saveContent();
+    return report;
+  })();
+  try { return await syncing; } finally { syncing = null; }
+}
+if (SYNC_MINUTES > 0) {
+  const run = () => syncPhoto365().then(r => { if (r.added || r.updated || r.removed) console.log('Photo365 sync:', JSON.stringify(r)); })
+    .catch(e => console.warn('Photo365 sync failed:', e.message));
+  setTimeout(run, 5000);
+  setInterval(run, SYNC_MINUTES * 60000).unref();
+}
+
+app.post('/api/admin/import-photo365', requireAuth, async (req, res) => {
+  try { res.json(await syncPhoto365()); } catch (e) { res.status(502).json({ error: e.message }); }
 });
 
 app.use((err, req, res, next) => {
@@ -548,28 +584,41 @@ app.post('/api/admin/fetch-image', requireAuth, async (req, res) => {
   }
 });
 
-// ---------- old GitHub Pages addresses ----------
-// Only matters once brumbaugh.fyi itself points here: old links, shared day pages and the
-// old Photo365 phone app forward to the new pages instead of breaking.
-app.get(['/photo365', '/photo365/', '/photo365/index.html'], (req, res) => res.redirect(301, '/#/photo365'));
-app.get('/photo365/add.html', (req, res) => res.redirect(302, '/admin/#photos'));
-app.get('/photo365/day/:file', (req, res) => {
-  const m = /^(\d{4}-\d{2}-\d{2})(\.html)?$/.exec(req.params.file);
-  res.redirect(301, m ? `/#/photo365/day/${m[1]}` : '/#/photo365');
-});
+// ---------- the original Photo365 app, served unchanged from the GitHub repo ----------
+// Files under photo365/ (and the shared assets/ it uses) are read from the repo at its newest commit,
+// so the phone app, its share pages and its Instagram sharing behave exactly as they did on GitHub Pages.
+const legacyCache = new Map(); // `${sha}:${path}` -> { type, body }
+async function serveLegacy(req, res, next) {
+  let p = decodeURIComponent(req.path);
+  if (p === '/photo365') return res.redirect(301, '/photo365/');
+  if (p.endsWith('/')) p += 'index.html';
+  if (p.includes('..') || !/^\/(photo365|assets)\/[\w\-./ ]+$/.test(p)) return next();
+  try {
+    const sha = await latestSha();
+    const key = `${sha}:${p}`;
+    let hit = legacyCache.get(key);
+    if (!hit) {
+      const r = await fetch(rawUrl(sha, p));
+      if (r.status === 404) return next();
+      if (!r.ok) throw new Error(`GitHub ${r.status}`);
+      hit = { body: Buffer.from(await r.arrayBuffer()) };
+      if (legacyCache.size > 500) legacyCache.clear();
+      legacyCache.set(key, hit);
+    }
+    res.type(path.extname(p) || '.html');
+    // pages, data and scripts are always re-checked (the app updates itself); icons and css can be cached briefly
+    res.set('Cache-Control', /\.(png|jpe?g|webp|svg|ico|woff2?)$/i.test(p) ? 'public, max-age=86400' : 'no-cache');
+    if (p.endsWith('/sw.js')) res.set('Service-Worker-Allowed', '/photo365/');
+    res.send(hit.body);
+  } catch (e) {
+    console.warn('Photo365 app file failed:', p, e.message);
+    res.status(502).type('text').send('Photo365 is temporarily unavailable (could not reach GitHub). Try again in a minute.');
+  }
+}
+app.get(['/photo365', '/photo365/*', '/assets/*'], serveLegacy);
+// Android "Share → Photo365" is normally caught by the app's service worker; if it wasn't, open the upload page.
+app.post('/photo365/share-target', (req, res) => res.redirect(303, '/photo365/add.html'));
 app.get('/resume.html', (req, res) => res.redirect(301, '/#/resume'));
-// The old Photo365 app installed a service worker that caches its pages on the phone.
-// This replacement removes it and its caches the next time the phone checks for an update.
-app.get('/photo365/sw.js', (req, res) => {
-  res.set({ 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
-  res.send(`self.addEventListener('install', function () { self.skipWaiting(); });
-self.addEventListener('activate', function (e) {
-  e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })
-    .then(function () { return self.registration.unregister(); })
-    .then(function () { return self.clients.matchAll({ type: 'window' }); })
-    .then(function (cs) { cs.forEach(function (c) { c.navigate('/#/photo365'); }); }));
-});`);
-});
 
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '365d', immutable: true }));
 app.use('/admin', express.static(path.join(__dirname, 'admin'), { maxAge: 0 }));

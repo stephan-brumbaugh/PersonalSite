@@ -13,7 +13,7 @@ const PASS = 'smoke-test-password';
 const B = `http://127.0.0.1:${PORT}`;
 
 const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: DATA, ADMIN_PASSWORD: PASS, SECURE_COOKIE: 'false' },
+  env: { ...process.env, PORT: String(PORT), DATA_DIR: DATA, ADMIN_PASSWORD: PASS, SECURE_COOKIE: 'false', PHOTO365_SYNC_MINUTES: '0' },
   stdio: ['ignore', 'pipe', 'inherit']
 });
 
@@ -29,9 +29,10 @@ async function waitUp() {
   await waitUp();
   let r = await fetch(B + '/'); assert.strictEqual(r.status, 200, 'site');
   r = await fetch(B + '/admin/'); assert.strictEqual(r.status, 200, 'admin');
-  r = await fetch(B + '/photo365/day/2026-12-01.html', { redirect: 'manual' });
-  assert.strictEqual(r.headers.get('location'), '/#/photo365/day/2026-12-01', 'old day link forwards');
-  r = await fetch(B + '/photo365/sw.js'); assert.ok((await r.text()).includes('unregister'), 'old service worker is retired');
+  r = await fetch(B + '/resume.html', { redirect: 'manual' });
+  assert.strictEqual(r.headers.get('location'), '/#/resume', 'old resume link forwards');
+  r = await fetch(B + '/photo365', { redirect: 'manual' });
+  assert.strictEqual(r.headers.get('location'), '/photo365/', 'Photo365 app address keeps its trailing slash');
   r = await fetch(B + '/api/content'); assert.strictEqual(r.status, 200, 'content');
   const c = await r.json();
   assert.ok(c.settings && c.settings.name, 'seed loaded');

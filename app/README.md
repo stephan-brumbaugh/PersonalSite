@@ -76,6 +76,15 @@ Old links forward automatically (`/photo365`, day share pages, `add.html`, `resu
 - **Settings:** name, tagline, location, accent colors, default theme, Photo365 start date, and footer note.
 - **Download backup** (sidebar) saves all your content as one file. The app also keeps its last 50 saves in `data/backups`.
 
+## Photo365 phone app
+
+The original Photo365 app (the `photo365/` folder at the top of this repo) is still how you post. It's served unchanged at `https://brumbaugh.fyi/photo365/`, read straight from this repo:
+- Posting saves to `photo365/entries.json` on GitHub and the photo to Cloudinary, the same as before.
+- The Instagram share works as before.
+- Day share pages live under `photo365/day/`.
+
+This site copies the app's posts into its own Photo365 every 5 minutes (`PHOTO365_SYNC_MINUTES`), downloading each photo onto the NAS. Caption edits and deletions in the app carry over. A day you add yourself in the editor is never overwritten. **Photo365 → Sync now** in the editor runs it immediately.
+
 ## Visits
 
 The editor's **Visits** page shows page views and visitors: today, the last 7 and 30 days, and all time. It also has a 30-day chart, your top pages, and which sites sent people to you.

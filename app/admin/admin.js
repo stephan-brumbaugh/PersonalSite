@@ -336,18 +336,19 @@
     return [topbar(s.label, actions), extra, list, note];
   }
   function importCard() {
-    var btn = h('button', { class: 'btn small', type: 'button', text: 'Import from the old site' });
-    var msg = h('span', { class: 'muted', style: 'font-size:13px', text: 'Copies posts from the GitHub Pages version of Photo365 and downloads each photo from Cloudinary. Days already here are skipped, so it’s safe to run again.' });
+    var btn = h('button', { class: 'btn small', type: 'button', text: 'Sync now' });
+    var msg = h('span', { class: 'muted', style: 'font-size:13px', text: 'Days posted with the Photo365 app (brumbaugh.fyi/photo365) are copied here automatically every few minutes, including caption edits and deletions. Days you add here yourself are left alone.' });
     btn.addEventListener('click', function () {
-      btn.disabled = true; btn.textContent = 'Importing…';
+      btn.disabled = true; btn.textContent = 'Syncing…';
       api('POST', '/api/admin/import-photo365').then(function (r) {
-        var t = r.added + ' imported, ' + r.skipped + ' already here';
-        if (r.keptOnCloudinary) t += ', ' + r.keptOnCloudinary + ' still linked to Cloudinary (download failed)';
+        var t = [r.added + ' new', r.updated + ' updated', r.removed + ' removed'].join(', ');
+        if (r.keptOnCloudinary) t += ', ' + r.keptOnCloudinary + ' still linked to Cloudinary';
         toast(t);
         return load();
-      }).catch(function (e) { toast(e.message); btn.disabled = false; btn.textContent = 'Import from the old site'; });
+      }).catch(function (e) { toast(e.message); btn.disabled = false; btn.textContent = 'Sync now'; });
     });
-    return h('div', { class: 'action-card' }, h('div', { class: 'grow' }, h('strong', { text: 'Old Photo365 posts' }), msg), btn);
+    return h('div', { class: 'action-card' }, h('div', { class: 'grow' }, h('strong', { text: 'Photo365 app' }), msg),
+      h('div', { class: 'btns' }, h('a', { class: 'btn small', href: '/photo365/add.html', target: '_blank', rel: 'noopener' }, 'Open the app'), btn));
   }
   function move(s, i, dir) {
     var arr = state.data[s.id].slice(); var j = i + dir;
