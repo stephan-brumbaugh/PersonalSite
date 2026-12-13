@@ -206,6 +206,29 @@ app.post('/api/admin/preview', requireAuth, (req, res) => {
   res.json({ html: marked.parse(String((req.body && req.body.markdown) || '')) });
 });
 
+// Import a content file: any of the collections and/or about/settings it contains replace (lists) or update (about/settings)
+// what's here. Everything else is left alone, and the previous version is kept in data/backups as usual.
+app.post('/api/admin/import-sections', requireAuth, async (req, res) => {
+  const b = req.body || {};
+  if (typeof b !== 'object' || Array.isArray(b)) return res.status(400).json({ error: 'That file is not a content file.' });
+  const changed = [];
+  for (const c of COLLECTIONS) {
+    if (!(c in b)) continue;
+    if (!Array.isArray(b[c])) return res.status(400).json({ error: `"${c}" should be a list.` });
+    content[c] = b[c].filter(x => x && typeof x === 'object' && !Array.isArray(x)).map(x => ({ ...x, id: typeof x.id === 'string' && x.id ? x.id : newId() }));
+    changed.push(`${c} (${content[c].length})`);
+  }
+  for (const s of SINGLES) {
+    if (!(s in b)) continue;
+    if (!b[s] || typeof b[s] !== 'object' || Array.isArray(b[s])) return res.status(400).json({ error: `"${s}" should be a group of fields.` });
+    content[s] = { ...content[s], ...b[s] };
+    changed.push(`${s} (${Object.keys(b[s]).join(', ')})`);
+  }
+  if (!changed.length) return res.status(400).json({ error: 'Nothing in that file matches a section of the site.' });
+  await saveContent();
+  res.json({ changed });
+});
+
 app.get('/api/admin/export', requireAuth, (req, res) => {
   res.set('Content-Disposition', `attachment; filename="brumbaugh-content-${new Date().toISOString().slice(0, 10)}.json"`);
   res.json(content);

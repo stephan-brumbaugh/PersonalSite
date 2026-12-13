@@ -219,7 +219,7 @@
   // ---------- Photo365 timeline: every week since the first photo in one continuous grid ----------
   // Newest week at the top. A month appears once it starts; a thin line steps around each month change,
   // and the month's name sits in the left margin at the top of that month.
-  var TIMELINE_NEWEST_FIRST = true;
+  function timelineOrder() { try { return localStorage.getItem('p365order') === 'old' ? 'old' : 'new'; } catch (e) { return 'new'; } }
   function timeline() {
     var map = photoMap();
     var dates = Object.keys(map).sort();
@@ -234,7 +234,7 @@
     var end = addDays(monthEnd, 6 - monthEnd.getDay());
     var weeks = [];
     for (var w = new Date(begin); w <= end; w = addDays(w, 7)) weeks.push(new Date(w));
-    var newest = TIMELINE_NEWEST_FIRST;
+    var newest = timelineOrder() !== 'old';
     if (newest) weeks.reverse();
 
     var grid = h('div', { class: 'tl card', role: 'grid', 'aria-label': 'Every day of Photo365' },
@@ -405,7 +405,16 @@
         h('button', { role: 'tab', 'aria-selected': String(view === 'grid'), onclick: function () { location.hash = '#/photo365/grid'; } }, 'Gallery'));
       var body;
       if (view === 'timeline') {
-        body = ph.length ? timeline() : empty('No photos yet.');
+        var order = timelineOrder();
+        var setOrder = function (o) { try { localStorage.setItem('p365order', o); } catch (e) {} render(); };
+        body = ph.length ? h('div', { class: 'section', style: 'gap:10px' },
+          h('div', { style: 'display:flex;justify-content:flex-end' },
+            h('div', { class: 'tabs small', role: 'radiogroup', 'aria-label': 'Order' },
+              h('button', { type: 'button', role: 'radio', 'aria-checked': String(order === 'new'), onclick: function () { setOrder('new'); } }, 'Newest first'),
+              h('button', { type: 'button', role: 'radio', 'aria-checked': String(order === 'old'), onclick: function () { setOrder('old'); } }, 'Oldest first'))),
+          timeline()) : empty('No photos yet.');
+        // oldest-first puts today at the bottom: bring it into view
+        if (order === 'old') setTimeout(function () { var t = document.querySelector('.tl-day.today'); if (t) t.scrollIntoView({ block: 'center' }); }, 0);
       } else if (view === 'grid') {
         body = ph.length ? h('div', { class: 'photo-grid' }, ph.slice().reverse().map(function (p) {
           return h('button', { type: 'button', 'aria-label': niceDate(p.date), onclick: function () { openPhoto(p); } }, h('img', { src: p.thumb || p.image, alt: p.caption || '', loading: 'lazy' }));

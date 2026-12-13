@@ -256,6 +256,7 @@
       h('div', { class: 'foot' },
         h('a', { class: 'btn small', href: '/', target: '_blank', rel: 'noopener' }, 'View site', icon(I.ext, 14)),
         h('a', { class: 'btn small', href: '/api/admin/export' }, 'Download backup'),
+        h('button', { class: 'btn small', type: 'button', onclick: importFile }, 'Import content file'),
         h('button', { class: 'btn small', type: 'button', onclick: logout }, 'Sign out')));
   }
   function mobileNav() { return h('nav', { class: 'mobile-nav', 'aria-label': 'Sections' }, navButtons()); }
@@ -273,6 +274,27 @@
       }
     }, h('h1', { style: 'font-size:22px', text: 'Site editor' }), h('p', { class: 'muted', text: 'brumbaugh.fyi' }),
       h('div', { class: 'field' }, h('label', { for: 'pw', text: 'Password' }), pw), err, btn));
+  }
+  // Load a content file (e.g. resume + skills Claude prepared). Only the sections in the file change.
+  function importFile() {
+    if (!confirmLeave()) return;
+    pickFiles('.json,application/json', false).then(function (files) {
+      if (!files || !files.length) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var data;
+        try { data = JSON.parse(reader.result); } catch (e) { toast('That file isn’t a valid content file.'); return; }
+        var names = Object.keys(data).filter(function (k) { return section(k); }).map(function (k) { return section(k).label; });
+        if (!names.length) { toast('Nothing in that file matches a section of the site.'); return; }
+        if (!confirm('This replaces: ' + names.join(', ') + '.\n\nEverything else stays as it is, and the current version is kept as a backup on the server. Continue?')) return;
+        api('POST', '/api/admin/import-sections', data).then(function () {
+          state.editing = null; state.draft = null; state.dirty = false;
+          toast('Imported: ' + names.join(', '));
+          return load();
+        }).catch(function (e) { toast(e.message); });
+      };
+      reader.readAsText(files[0]);
+    });
   }
   function logout() { api('POST', '/api/logout').then(function () { state.authed = false; state.data = null; render(); }); }
 
@@ -419,7 +441,8 @@
         state.data[s.id] = saved; state.dirty = false; toast('Saved'); saveBtn.disabled = false;
       }).catch(function (x) { toast(x.message); saveBtn.disabled = false; });
     } }, s.fields.map(function (f) { return fieldView(f, d); }), preview,
-      h('div', { class: 'form-actions' }, saveBtn, h('a', { class: 'btn', href: '/', target: '_blank', rel: 'noopener' }, 'View site', icon(I.ext, 14))));
+      h('div', { class: 'form-actions' }, saveBtn, h('a', { class: 'btn', href: '/', target: '_blank', rel: 'noopener' }, 'View site', icon(I.ext, 14)),
+        s.id === 'settings' ? h('button', { class: 'btn', type: 'button', onclick: importFile }, 'Import content file') : null));
     return [topbar(s.label, null), form];
   }
 
