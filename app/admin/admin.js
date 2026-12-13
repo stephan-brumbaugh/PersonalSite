@@ -181,7 +181,7 @@
     { id: 'resume', label: 'Resume', title: function (x) { return x.title || 'Untitled'; }, sub: function (x) { return [x.section, x.org, x.dates].filter(Boolean).join(' · '); },
       defaults: function () { return { section: 'Experience', title: '', org: '', dates: '', detail: '' }; },
       fields: [
-        { key: 'section', type: 'select', label: 'Section', options: ['Experience', 'Education', 'Certifications', 'Affiliations', 'Awards', 'Volunteer'] },
+        { key: 'section', type: 'select', label: 'Section', options: ['Teaching Experience', 'Experience', 'Curriculum and Student Programs', 'Grants and District Service', 'Education', 'Licensure', 'Certifications', 'Affiliations', 'Other Experience', 'Awards', 'Volunteer'], hint: 'Sections appear on the Resume page in the order their first item appears here.' },
         { key: 'title', type: 'text', label: 'Role or credential' },
         { key: 'org', type: 'text', label: 'Organization' },
         { key: 'dates', type: 'text', label: 'Dates', hint: 'e.g. Aug 2013 – Present' },
