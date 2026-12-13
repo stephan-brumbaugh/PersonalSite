@@ -76,6 +76,15 @@ Old links forward automatically (`/photo365`, day share pages, `add.html`, `resu
 - **Settings:** name, tagline, location, accent colors, default theme, Photo365 start date, and footer note.
 - **Download backup** (sidebar) saves all your content as one file. The app also keeps its last 50 saves in `data/backups`.
 
+## Visits
+
+The editor's **Visits** page shows page views and visitors: today, the last 7 and 30 days, and all time. It also has a 30-day chart, your top pages, and which sites sent people to you.
+
+- No cookies, and no IP addresses are stored. A visitor is counted with a one-way scrambled code that changes every day.
+- Your own browsing isn't counted while you're signed in to the editor on that device. Obvious bots are skipped.
+- To show the total publicly, tick **Show the total visit count in the site footer** in Settings.
+- Counts are kept in `data/stats.json` (saved every 30 seconds and when the app stops).
+
 ## Uploads
 
 - Photos are resized to 2400 px WebP with a 640 px thumbnail. Location and camera data are removed from what the site shows.

@@ -104,6 +104,9 @@ function publicContent() {
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   out.about = { ...content.about, bodyHtml: marked.parse(content.about.body || '') };
   out.settings = { ...content.settings };
+  if (content.settings.showVisits) {
+    out.visits = Object.values(stats.days).reduce((a, d) => a + (d.views || 0), 0);
+  }
   return out;
 }
 
@@ -143,6 +146,88 @@ app.use((req, res, next) => {
   res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.set('X-Frame-Options', 'SAMEORIGIN');
   next();
+});
+
+// ---------- visit counter ----------
+// Counts page views and unique visitors per day. No cookies, and no IP addresses are stored:
+// a visitor is a one-way hash of (IP + browser + a random value that changes every day), kept only for today.
+// Your own visits are skipped while you're signed in to the editor on that device, and obvious bots are ignored.
+const STATS_FILE = path.join(DATA_DIR, 'stats.json');
+const BOT_UA = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|curl|wget|python|httpclient|monitor|uptime|headless|lighthouse/i;
+let stats = { days: {}, today: { day: '', salt: '', hashes: [] } };
+try { stats = { ...stats, ...JSON.parse(fs.readFileSync(STATS_FILE, 'utf8')) }; } catch (e) {}
+let todaySet = new Set(stats.today.hashes || []);
+let statsDirty = false;
+function localDay(d = new Date()) {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function rollDay() {
+  const day = localDay();
+  if (stats.today.day !== day) { stats.today = { day, salt: crypto.randomBytes(16).toString('hex'), hashes: [] }; todaySet = new Set(); }
+  return day;
+}
+function bump(obj, key, cap) {
+  if (!key) return;
+  if (!(key in obj) && Object.keys(obj).length >= cap) key = '(other)';
+  obj[key] = (obj[key] || 0) + 1;
+}
+function saveStats() {
+  if (!statsDirty) return;
+  statsDirty = false;
+  stats.today.hashes = Array.from(todaySet);
+  const tmp = STATS_FILE + '.tmp';
+  fsp.writeFile(tmp, JSON.stringify(stats)).then(() => fsp.rename(tmp, STATS_FILE)).catch(e => console.warn('stats save failed:', e.message));
+}
+setInterval(saveStats, 30000).unref();
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { saveStats(); setTimeout(() => process.exit(0), 300); });
+
+app.post('/api/hit', (req, res) => {
+  res.status(204).end();
+  const ua = req.get('user-agent') || '';
+  if (!ua || BOT_UA.test(ua) || isAuthed(req)) return;
+  const b = req.body || {};
+  const page = String(b.path || '/').replace(/[^\w\/.-]/g, '').slice(0, 80) || '/';
+  const day = rollDay();
+  const d = stats.days[day] || (stats.days[day] = { views: 0, visitors: 0, paths: {}, refs: {} });
+  d.views++;
+  const hash = crypto.createHash('sha256').update(stats.today.salt + '|' + req.ip + '|' + ua).digest('hex').slice(0, 16);
+  if (!todaySet.has(hash)) { todaySet.add(hash); d.visitors++; }
+  bump(d.paths, page, 300);
+  if (b.ref) {
+    let host = '';
+    try { host = new URL(String(b.ref)).hostname.replace(/^www\./, ''); } catch (e) {}
+    if (host && host !== String(req.hostname || '').replace(/^www\./, '')) bump(d.refs, host.slice(0, 80), 100);
+  }
+  statsDirty = true;
+});
+
+app.get('/api/admin/stats', requireAuth, (req, res) => {
+  rollDay();
+  const days = Object.keys(stats.days).sort();
+  const sum = (list, k) => list.reduce((a, day) => a + (stats.days[day][k] || 0), 0);
+  const since = n => { const d = new Date(); d.setDate(d.getDate() - (n - 1)); return localDay(d); };
+  const inLast = n => days.filter(d => d >= since(n));
+  const top = (list, k) => {
+    const t = {};
+    for (const day of list) for (const [key, v] of Object.entries(stats.days[day][k] || {})) t[key] = (t[key] || 0) + v;
+    return Object.entries(t).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name, count]) => ({ name, count }));
+  };
+  const last30 = [];
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const key = localDay(d);
+    last30.push({ day: key, views: (stats.days[key] || {}).views || 0, visitors: (stats.days[key] || {}).visitors || 0 });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    today: { views: sum(inLast(1), 'views'), visitors: sum(inLast(1), 'visitors') },
+    week: { views: sum(inLast(7), 'views'), visitors: sum(inLast(7), 'visitors') },
+    month: { views: sum(inLast(30), 'views'), visitors: sum(inLast(30), 'visitors') },
+    total: { views: sum(days, 'views'), visitors: sum(days, 'visitors') },
+    since: days[0] || '',
+    last30, pages: top(inLast(30), 'paths'), referrers: top(inLast(30), 'refs')
+  });
 });
 
 app.get('/api/content', (req, res) => {

@@ -130,3 +130,18 @@ textarea.md { min-height: 320px; font-family: var(--mono); font-size: 14px; }
 .lookup-nocover { display: grid; place-items: center; font-size: 10px; color: var(--muted); text-align: center; }
 .lookup-item .txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .lookup-syn { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* visits */
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 18px; }
+.stat-tile, .stat-card, .stat-list { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 2px; }
+.stat-tile strong { font-size: 28px; line-height: 1.2; }
+.stat-tile span { font-size: 13px; }
+.stat-card { margin-top: 12px; gap: 12px; }
+.chart { display: flex; align-items: flex-end; gap: 3px; height: 140px; }
+.bar-col { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.bar { width: 100%; min-height: 2px; background: var(--accent); border-radius: 3px 3px 0 0; }
+.chart-axis { display: flex; justify-content: space-between; font-size: 12px; font-family: var(--mono); }
+.stat-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+.stat-list { gap: 8px; }
+.stat-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; border-top: 1px solid var(--line); padding-top: 6px; }
+.stat-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

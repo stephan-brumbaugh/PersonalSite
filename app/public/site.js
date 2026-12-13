@@ -109,7 +109,7 @@
     var name = s.name || 'Stephan Brumbaugh';
     document.getElementById('brand-name').textContent = name;
     document.getElementById('footer-name').textContent = '© ' + new Date().getFullYear() + ' ' + name;
-    document.getElementById('footer-note').textContent = s.footerNote || '';
+    document.getElementById('footer-note').textContent = [s.footerNote, typeof DATA.visits === 'number' ? DATA.visits.toLocaleString() + ' visits' : ''].filter(Boolean).join(' · ');
     var mark = document.getElementById('brand-mark');
     mark.textContent = name.split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase();
     if (DATA.about && DATA.about.photo) { mark.textContent = ''; mark.appendChild(h('img', { src: DATA.about.photo, alt: '' })); }
@@ -571,6 +571,16 @@
 
   // ---------- router ----------
   var DATA = {};
+  // Visit counter: one small ping per page shown (no cookies). See /admin → Visits.
+  var firstHit = true, lastHit = null;
+  function hit(route) {
+    try {
+      var body = JSON.stringify({ path: '/' + route, ref: firstHit ? document.referrer : '' });
+      firstHit = false;
+      if (navigator.sendBeacon) navigator.sendBeacon('/api/hit', new Blob([body], { type: 'application/json' }));
+      else fetch('/api/hit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true });
+    } catch (e) {}
+  }
   function render() {
     var parts = location.hash.replace(/^#\/?/, '').split('/');
     var route = parts[0] || '', sub = parts[1];
@@ -584,6 +594,9 @@
     var main = document.getElementById('main');
     main.textContent = '';
     add(main, pages[route](render, sub, parts));
+    // what gets counted: the page, plus the post for Writing (all Photo365 day pages count as one)
+    var hitKey = route === 'writing' && sub ? 'writing/' + sub : (route === 'photo365' && sub === 'day' ? 'photo365/day' : route);
+    if (hitKey !== lastHit) { lastHit = hitKey; hit(hitKey); }
   }
   var lastRoute = '';
   window.addEventListener('hashchange', function () {

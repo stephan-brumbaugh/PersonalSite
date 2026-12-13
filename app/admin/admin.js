@@ -203,6 +203,7 @@
         { key: 'url', type: 'text', label: 'Link', hint: 'https://… or mailto:you@example.com. Links left empty are hidden.' },
         HIDE
       ] },
+    { id: 'stats', label: 'Visits', custom: true },
     { id: 'settings', label: 'Settings', single: true, fields: [
       { key: 'name', type: 'text', label: 'Name' },
       { key: 'tagline', type: 'text', label: 'Tagline', hint: 'Shown on About and Resume.' },
@@ -213,7 +214,8 @@
       { key: 'photo365Start', type: 'date', label: 'Photo365 start date' },
       { key: 'footerNote', type: 'text', label: 'Footer note' },
       { key: 'libraryUrl', type: 'url', label: 'Home library link', hint: 'Shown as a button on the Reading page. Leave empty to hide it.' },
-      { key: 'libraryLabel', type: 'text', label: 'Home library button text', hint: 'Default: Browse my home library' }
+      { key: 'libraryLabel', type: 'text', label: 'Home library button text', hint: 'Default: Browse my home library' },
+      { key: 'showVisits', type: 'checkbox', label: 'Show the total visit count in the site footer' }
     ] }
   ];
   function section(id) { return SECTIONS.filter(function (s) { return s.id === id; })[0]; }
@@ -238,13 +240,13 @@
     if (state.authed === false) return add(app, loginView());
     if (!state.data) return add(app, h('p', { style: 'padding:24px', text: 'Loading…' }));
     var s = section(state.sec);
-    var body = s.single ? singleView(s) : (state.editing !== null ? editorView(s) : listView(s));
+    var body = s.custom ? statsView() : (s.single ? singleView(s) : (state.editing !== null ? editorView(s) : listView(s)));
     add(app, h('div', { class: 'shell' }, sideNav(), h('div', { class: 'main' }, mobileNav(), body)));
   }
 
   function navButtons() {
     return SECTIONS.map(function (s) {
-      var n = s.single ? '' : String((state.data[s.id] || []).length);
+      var n = (s.single || s.custom) ? '' : String((state.data[s.id] || []).length);
       return h('button', { class: 'nav-btn', type: 'button', 'aria-current': s.id === state.sec ? 'page' : null, onclick: function () { go(s.id); } },
         h('span', { text: s.label }), n ? h('span', { class: 'count muted', text: n }) : null);
     });
@@ -431,6 +433,42 @@
     return [topbar((isNew ? 'New · ' : 'Edit · ') + s.label, null), form];
   }
 
+  // ---------- Visits ----------
+  function statsView() {
+    var box = h('div', { class: 'stats-wrap' }, h('p', { class: 'muted', style: 'margin-top:18px', text: 'Loading…' }));
+    api('GET', '/api/admin/stats').then(function (st) {
+      box.textContent = '';
+      function tile(label, o) { return h('div', { class: 'stat-tile' }, h('span', { class: 'muted', text: label }), h('strong', { text: o.views.toLocaleString() }), h('span', { class: 'muted', text: o.visitors.toLocaleString() + ' visitors' })); }
+      var max = Math.max.apply(null, st.last30.map(function (d) { return d.views; }).concat([1]));
+      var chart = h('div', { class: 'chart', role: 'img', 'aria-label': 'Page views per day, last 30 days' },
+        st.last30.map(function (d) {
+          return h('div', { class: 'bar-col', title: d.day + ': ' + d.views + ' views, ' + d.visitors + ' visitors' },
+            h('div', { class: 'bar', style: 'height:' + Math.round(d.views / max * 100) + '%' }));
+        }));
+      function list(title, rows, fmt) {
+        return h('div', { class: 'stat-list' }, h('strong', { text: title }),
+          rows.length ? rows.map(function (r) { return h('div', { class: 'stat-row' }, h('span', { text: fmt ? fmt(r.name) : r.name }), h('span', { class: 'mono', text: String(r.count) })); })
+            : h('span', { class: 'muted', style: 'font-size:13px', text: 'Nothing yet.' }));
+      }
+      add(box, [
+        h('div', { class: 'stat-tiles' }, tile('Today', st.today), tile('Last 7 days', st.week), tile('Last 30 days', st.month), tile('All time', st.total)),
+        h('div', { class: 'stat-card' }, h('div', { style: 'display:flex;justify-content:space-between;gap:8px' }, h('strong', { text: 'Page views, last 30 days' }), h('span', { class: 'muted', style: 'font-size:12px', text: 'Busiest day: ' + max })), chart,
+          h('div', { class: 'chart-axis muted' }, h('span', { text: st.last30[0].day.slice(5) }), h('span', { text: 'today' }))),
+        h('div', { class: 'stat-cols' },
+          list('Top pages (30 days)', st.pages, function (p) {
+            if (p === '/') return 'Home';
+            if (p === '/photo365/day') return 'Photo365 day pages';
+            var parts = p.replace(/^\//, '').split('/');
+            var sec = section(parts[0] === 'photo365' ? 'photos' : (parts[0] === 'writing' ? 'posts' : (parts[0] === 'reading' ? 'books' : parts[0])));
+            var name = sec ? sec.label : parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
+            return parts[1] ? name + ': ' + decodeURIComponent(parts[1]).replace(/-/g, ' ') : name;
+          }),
+          list('Where visitors came from (30 days)', st.referrers)),
+        h('p', { class: 'muted', style: 'font-size:13px;margin-top:14px', text: 'Counting since ' + (st.since || 'today') + '. Your own visits aren’t counted while you’re signed in to the editor on that device, and bots are skipped. No cookies are used and no IP addresses are stored.' })
+      ]);
+    }).catch(function (e) { box.textContent = e.message; });
+    return [topbar('Visits', h('button', { class: 'btn small', type: 'button', onclick: function () { render(); } }, 'Refresh')), box];
+  }
   function singleView(s) {
     var d = state.draft || (state.draft = clone(state.data[s.id] || {}));
     var saveBtn = h('button', { class: 'btn primary', type: 'submit', text: 'Save' });
