@@ -286,9 +286,14 @@
       reader.onload = function () {
         var data;
         try { data = JSON.parse(reader.result); } catch (e) { toast('That file isn’t a valid content file.'); return; }
-        var names = Object.keys(data).filter(function (k) { return section(k); }).map(function (k) { return section(k).label; });
+        var merging = Array.isArray(data._merge) ? data._merge : [];
+        var keys = Object.keys(data).filter(function (k) { return section(k); });
+        var names = keys.map(function (k) { return section(k).label; });
         if (!names.length) { toast('Nothing in that file matches a section of the site.'); return; }
-        if (!confirm('This replaces: ' + names.join(', ') + '.\n\nEverything else stays as it is, and the current version is kept as a backup on the server. Continue?')) return;
+        var adds = keys.filter(function (k) { return merging.indexOf(k) > -1; }).map(function (k) { return section(k).label; });
+        var reps = keys.filter(function (k) { return merging.indexOf(k) < 0; }).map(function (k) { return section(k).label; });
+        var what = (adds.length ? 'This adds to: ' + adds.join(', ') + ' (what you already have is kept).\n' : '') + (reps.length ? 'This replaces: ' + reps.join(', ') + '.\n' : '');
+        if (!confirm(what + '\nEverything else stays as it is, and the current version is kept as a backup on the server. Continue?')) return;
         api('POST', '/api/admin/import-sections', data).then(function () {
           state.editing = null; state.draft = null; state.dirty = false;
           toast('Imported: ' + names.join(', '));

@@ -297,11 +297,28 @@ app.post('/api/admin/import-sections', requireAuth, async (req, res) => {
   const b = req.body || {};
   if (typeof b !== 'object' || Array.isArray(b)) return res.status(400).json({ error: 'That file is not a content file.' });
   const changed = [];
+  const merge = new Set(Array.isArray(b._merge) ? b._merge : []);
   for (const c of COLLECTIONS) {
     if (!(c in b)) continue;
     if (!Array.isArray(b[c])) return res.status(400).json({ error: `"${c}" should be a list.` });
-    content[c] = b[c].filter(x => x && typeof x === 'object' && !Array.isArray(x)).map(x => ({ ...x, id: typeof x.id === 'string' && x.id ? x.id : newId() }));
-    changed.push(`${c} (${content[c].length})`);
+    const incoming = b[c].filter(x => x && typeof x === 'object' && !Array.isArray(x)).map(x => ({ ...x, id: typeof x.id === 'string' && x.id ? x.id : newId() }));
+    if (merge.has(c)) {
+      // Add mode: items already here (same id, or same link) stay exactly as you edited them, in the file's order;
+      // new ones are added; anything here that the file doesn't mention stays too, after them.
+      const key = x => String(x.repo || x.url || x.link || x.title || '').toLowerCase().replace(/\/+$/, '');
+      const used = new Set();
+      const out = incoming.map(x => {
+        const have = content[c].find(y => !used.has(y) && (y.id === x.id || (key(y) && key(y) === key(x))));
+        if (have) { used.add(have); return have; }
+        return x;
+      });
+      const added = out.filter(x => !used.has(x)).length;
+      content[c] = out.concat(content[c].filter(y => !used.has(y)));
+      changed.push(`${c} (+${added} new, ${used.size} kept)`);
+    } else {
+      content[c] = incoming;
+      changed.push(`${c} (${content[c].length})`);
+    }
   }
   for (const s of SINGLES) {
     if (!(s in b)) continue;
