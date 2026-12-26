@@ -257,7 +257,8 @@
     file = f;
     showPreview(URL.createObjectURL(f), 'Preparing…');
     prepared = compress(f).then(function (r) {
-      $('photo-note').textContent = (r.resized ? 'Resized to ' + r.w + '×' + r.h + ', ' : '') + (r.blob.size >= 1048576 ? (r.blob.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(r.blob.size / 1024)) + ' KB') + ' to upload' + (cur ? '. This will replace the current photo.' : '');
+      if (r.marked && file === f) $('preview').src = URL.createObjectURL(r.blob); // show it with the signature
+      $('photo-note').textContent = (r.marked ? 'Signature added. ' : r.unreadable ? 'This browser can’t open this photo type, so it will upload without the signature. ' : '') + (r.resized ? 'Resized to ' + r.w + '×' + r.h + ', ' : '') + (r.blob.size >= 1048576 ? (r.blob.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(r.blob.size / 1024)) + ' KB') + ' to upload' + (cur ? '. This will replace the current photo.' : '');
       return r;
     });
   }
@@ -267,13 +268,37 @@
   $('drop').addEventListener('drop', function (e) { e.preventDefault(); setFile(e.dataTransfer.files[0]); });
 
   // Shrink big phone photos before upload (long edge 2560px, JPEG 85%).
+  // Signature watermark, stamped in the lower right corner of every new photo.
+  // Set watermark: null in config.js to turn it off.
+  var WM = P.cfg.watermark === undefined ? { src: 'watermark.png', width: 0.30, margin: 0.025, opacity: 0.85 } : P.cfg.watermark;
+  var wmImg = null;
+  if (WM && WM.src) {
+    wmImg = new Promise(function (res) {
+      var i = new Image(); i.onload = function () { res(i); }; i.onerror = function () { res(null); }; i.src = WM.src;
+    });
+  }
+  function stamp(ctx, cw, ch, wm) {
+    // Sized from the photo's shorter side so it looks the same on portrait and landscape shots
+    var short = Math.min(cw, ch), w = Math.round(short * (WM.width || 0.30)), h = Math.round(w * wm.naturalHeight / wm.naturalWidth);
+    var m = Math.round(short * (WM.margin == null ? 0.025 : WM.margin));
+    ctx.save();
+    ctx.globalAlpha = WM.opacity == null ? 0.85 : WM.opacity;
+    // A soft dark glow keeps white ink readable on bright skies and snow
+    ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = Math.max(2, Math.round(w * 0.012)); ctx.shadowOffsetY = Math.max(1, Math.round(w * 0.003));
+    ctx.drawImage(wm, cw - w - m, ch - h - m, w, h);
+    ctx.restore();
+  }
   function compress(f) {
     var MAX = 2560;
     function draw(src, w, h) {
       var s = Math.min(1, MAX / Math.max(w, h)), cw = Math.round(w * s), ch = Math.round(h * s);
       var c = document.createElement('canvas'); c.width = cw; c.height = ch;
-      c.getContext('2d').drawImage(src, 0, 0, cw, ch);
-      return new Promise(function (res) { c.toBlob(function (b) { res({ blob: b, w: cw, h: ch, resized: s < 1 }); }, 'image/jpeg', 0.85); });
+      var ctx = c.getContext('2d');
+      ctx.drawImage(src, 0, 0, cw, ch);
+      return (wmImg || Promise.resolve(null)).then(function (wm) {
+        if (wm) stamp(ctx, cw, ch, wm);
+        return new Promise(function (res) { c.toBlob(function (b) { res({ blob: b, w: cw, h: ch, resized: s < 1, marked: !!wm }); }, 'image/jpeg', 0.88); });
+      });
     }
     function viaImg() {
       return new Promise(function (res, rej) {
@@ -285,9 +310,9 @@
       ? createImageBitmap(f, { imageOrientation: 'from-image' }).then(function (b) { return draw(b, b.width, b.height); }).catch(viaImg)
       : viaImg();
     return p.then(function (r) {
-      if (!r.blob || (r.blob.size > f.size && !r.resized)) return { blob: f, w: r.w, h: r.h, resized: false };
+      if (!r.blob || (r.blob.size > f.size && !r.resized && !r.marked)) return { blob: f, w: r.w, h: r.h, resized: false };
       return r;
-    }).catch(function () { return { blob: f, w: 0, h: 0, resized: false }; }); // e.g. HEIC the browser can't read: Cloudinary converts it
+    }).catch(function () { return { blob: f, w: 0, h: 0, resized: false, unreadable: true }; }); // e.g. HEIC the browser can't read: Cloudinary converts it
   }
 
   // Post editor
@@ -318,6 +343,11 @@
   function setStatus(msg, kind) { var s = $('status'); s.textContent = msg; s.className = 'status' + (kind ? ' ' + kind : ''); }
   function setBar(p) { var b = $('bar'); b.style.display = p == null ? 'none' : 'block'; b.firstElementChild.style.width = (p || 0) + '%'; }
 
+  // The cloud name Cloudinary actually stored the photo under, read from the URL it returns
+  function cloudFrom(up) {
+    var m = String((up && (up.secure_url || up.url)) || '').match(/res\.cloudinary\.com\/([^\/]+)\//);
+    return m ? m[1] : '';
+  }
   // Tries with a dated file name first; if the preset's settings reject that,
   // retries with only the photo and the preset so any preset setup works.
   function upload(blob, k) {
@@ -371,7 +401,8 @@
         var old = null;
         data.entries = data.entries.filter(function (e) { if (e.date === k) { old = e; return false; } return true; });
         var e = Object.assign({}, old || {}, { date: k, caption: caption, post: post, updated: new Date().toISOString() });
-        if (up) { e.public_id = up.public_id; e.version = up.version; e.w = up.width; e.h = up.height; delete e.url; }
+        if (up) { e.public_id = up.public_id; e.version = up.version; e.w = up.width; e.h = up.height; e.cloud = cloudFrom(up) || S.cloudName; delete e.url; }
+        else if (!e.cloud && !e.url) e.cloud = S.cloudName;
         if (!e.caption) delete e.caption;
         if (!e.post) delete e.post;
         data.entries.push(e);

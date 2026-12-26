@@ -1,8 +1,8 @@
 // Service worker: makes Photo365 installable, works offline for pages you've
 // already seen, and receives photos shared from the phone's share sheet.
-var VERSION = 'p365-v5';
+var VERSION = 'p365-v8';
 var SHELL = ['./', 'index.html', 'add.html', 'app.js', 'admin.js', 'common.js', 'config.js', 'p365.css', '../assets/site.css',
-  'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'watermark.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
