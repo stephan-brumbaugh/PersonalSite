@@ -356,11 +356,17 @@
         h('section', { class: 'intro' }, h('h1', { text: a.heading || 'Hello' }), a.intro ? h('p', { text: a.intro }) : null),
         photoCard(render),
         currentBooks().length ? h('section', { class: 'section' }, sectionHead('Now reading', '#/reading', 'Reading history'), h('div', { class: 'now-grid' }, currentBooks().map(nowCard))) : null,
-        h('section', { class: 'section' }, sectionHead('Updates'), updatesList((DATA.updates || []).slice(0, 5))),
+        h('section', { class: 'section' }, sectionHead('Updates', (DATA.updates || []).length > 5 ? '#/updates' : null, 'All updates'), updatesList((DATA.updates || []).slice(0, 5))),
         h('div', { class: 'grid-2' },
           h('section', { class: 'section' }, sectionHead('Writing', '#/writing', 'All posts'), posts.length ? posts.map(postCard) : empty('No posts yet.')),
           h('section', { class: 'section' }, sectionHead('Goods', '#/goods', 'All goods'),
             goods.length ? h('div', { style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px' }, goods.map(goodsCard)) : empty('Nothing listed right now.')))
+      ];
+    },
+    updates: function () {
+      return [
+        h('section', { class: 'intro' }, h('h1', { text: 'Updates' }), h('p', { text: 'What’s new: Photo365 days, posts, projects, books and everything else.' })),
+        updatesList(DATA.updates || [])
       ];
     },
     about: function () {
@@ -585,7 +591,7 @@
     var parts = location.hash.replace(/^#\/?/, '').split('/');
     var route = parts[0] || '', sub = parts[1];
     if (!pages[route] || route[0] === '_') route = '';
-    var nav = ALL.filter(function (n) { return n.id === route; })[0] || ALL[0];
+    var nav = ALL.filter(function (n) { return n.id === route; })[0] || (route === 'updates' ? { label: 'Updates' } : ALL[0]);
     document.querySelectorAll('.nav-item[data-route]').forEach(function (a) {
       if (a.dataset.route === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });

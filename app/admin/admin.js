@@ -188,6 +188,7 @@
         { key: 'detail', type: 'textarea', label: 'Details', hint: 'Put each bullet point on its own line.' }
       ] },
     { id: 'updates', label: 'Updates', title: function (x) { return x.title || 'Untitled'; }, sub: function (x) { return x.when || ''; },
+      pill: function (x) { return x.autoKey ? 'Auto' : ''; },
       defaults: function () { return { when: '', title: '', detail: '', url: '' }; },
       fields: [
         { key: 'when', type: 'text', label: 'When', hint: 'Short label, e.g. Mar 2027 or Spring' },
@@ -215,6 +216,7 @@
       { key: 'footerNote', type: 'text', label: 'Footer note' },
       { key: 'libraryUrl', type: 'url', label: 'Home library link', hint: 'Shown as a button on the Reading page. Leave empty to hide it.' },
       { key: 'libraryLabel', type: 'text', label: 'Home library button text', hint: 'Default: Browse my home library' },
+      { key: 'autoUpdates', type: 'checkbox', defaultOn: true, label: 'Add updates automatically', hint: 'New Photo365 days, posts, projects, books and other changes add a line to Updates (one per section per day). Your own updates are unaffected. Edit or delete any automatic line; it then stays as you left it.' },
       { key: 'showVisits', type: 'checkbox', label: 'Show the total visit count in the site footer' }
     ] }
   ];
@@ -338,6 +340,7 @@
     })) : h('div', { class: 'empty', text: 'Nothing here yet. Use Add to create the first one.' });
     var note = canOrder && items.length > 1 ? h('p', { class: 'muted', style: 'font-size:13px;margin-top:10px', text: 'The order here is the order on the site.' }) : null;
     if (s.id === 'photos') note = importCard();
+    if (s.id === 'updates') note = h('p', { class: 'muted', style: 'font-size:13px;margin-top:10px', text: 'Lines marked Auto were added for you when you posted or changed something. Edit or delete them like any other; your own updates go at the top when you press Add.' });
     return [topbar(s.label, actions), extra, list, note];
   }
   function importCard() {
@@ -514,7 +517,7 @@
     var describedBy = f.hint ? id + 'h' : null;
     switch (f.type) {
       case 'checkbox':
-        return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d[f.key], onchange: function (e) { set(e.target.checked); } }), f.label);
+        return h('div', { class: 'field' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.defaultOn ? d[f.key] !== false : !!d[f.key], onchange: function (e) { set(e.target.checked); } }), f.label), hint);
       case 'textarea':
         return h('div', { class: 'field' }, h('label', { for: id, text: f.label }), hint,
           h('textarea', { id: id, 'aria-describedby': describedBy, value: d[f.key] || '', oninput: function (e) { set(e.target.value); } }));

@@ -96,6 +96,7 @@ function publicContent() {
   const visible = arr => arr.filter(x => x && !x.hidden && !x.draft);
   const out = {};
   for (const c of COLLECTIONS) out[c] = visible(content[c]);
+  out.updates = out.updates.map(({ _names, _count, autoKey, ...u }) => u);
   out.posts = out.posts
     .map(p => ({ ...p, bodyHtml: marked.parse(p.body || '') }))
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
@@ -267,13 +268,140 @@ app.get('/api/admin/content', requireAuth, (req, res) => {
   res.json(content);
 });
 
+// ---------- automatic updates ----------
+// Posting to Photo365 or changing the site adds a line to Updates, next to the ones you write yourself.
+// Several changes to the same section on the same day roll into one line. Automatic lines can be edited
+// or deleted in the editor; once you edit or delete one it's left alone. Settings → "Add updates
+// automatically" turns this off.
+function dayKey(d = new Date()) { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function whenLabel(ymd) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd || dayKey()); return m ? `${MON3[+m[2] - 1]} ${+m[3]}` : ''; }
+function plainShort(t, n = 140) {
+  const s = String(t || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[#*_>`]/g, '').replace(/\s+/g, ' ').trim();
+  return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s;
+}
+const itemName = x => String(x.title || x.name || x.label || '').trim();
+const autoOn = () => content.settings.autoUpdates !== false;
+function dismissed() { if (!Array.isArray(content.autoDismissed)) content.autoDismissed = []; return content.autoDismissed; }
+
+function upsertAuto(key, fields, onlyIfExists) {
+  if (dismissed().includes(key)) return;
+  const have = content.updates.find(u => u.autoKey === key);
+  if (have) { Object.assign(have, fields); return; }
+  if (onlyIfExists) return;
+  content.updates.unshift({ id: newId(), autoKey: key, auto: true, when: whenLabel(), title: '', detail: '', url: '', ...fields });
+  // keep the list from growing forever: at most 300 automatic lines
+  let autos = 0;
+  content.updates = content.updates.filter(u => !u.autoKey || ++autos <= 300);
+}
+function addName(key, name) {
+  const have = content.updates.find(u => u.autoKey === key);
+  const names = have && Array.isArray(have._names) ? have._names.slice() : [];
+  if (name && !names.includes(name)) names.push(name);
+  return { names, count: (have && have._count || 0) + 1 };
+}
+function listNames(names) { return names.length > 5 ? names.slice(0, 5).join(', ') + ` and ${names.length - 5} more` : names.join(', '); }
+
+const NOUNS = {
+  projects: ['project', 'projects', 'Projects', '#/projects'],
+  goods: ['item in Goods', 'items in Goods', 'Goods', '#/goods'],
+  bookmarks: ['bookmark', 'bookmarks', 'Bookmarks', '#/bookmarks'],
+  talent: ['skill', 'skills', 'my skills', '#/talent'],
+  media: ['photo or video', 'photos and videos', 'Media', '#/media']
+};
+const strip = x => { const { id, ...rest } = x || {}; return JSON.stringify(rest); };
+
+function photoLabel(date) {
+  const start = content.settings.photo365Start;
+  if (!start || date < start) return 'practice shot';
+  return 'Day ' + (Math.round((new Date(date + 'T12:00:00') - new Date(start + 'T12:00:00')) / 864e5) + 1);
+}
+
+function recordActivity(coll, before, after) {
+  if (!autoOn() || coll === 'updates' || coll === 'links') return;
+  const day = dayKey(), when = whenLabel();
+  const prev = new Map((before || []).map(x => [x.id, x]));
+  let resumeTouched = coll === 'resume' && (before || []).length !== after.length;
+  for (const x of after) {
+    const p = prev.get(x.id), isNew = !p, changed = !!p && strip(p) !== strip(x);
+    if (!isNew && !changed) continue;
+    if (x.hidden && coll !== 'resume') continue;
+    const name = itemName(x);
+    if (coll === 'photos') {
+      const fields = { when: whenLabel(x.date), title: `Photo365: ${photoLabel(x.date)}`, detail: x.caption || plainShort(x.post), url: `#/photo365/day/${x.date}` };
+      upsertAuto(`photo365:${x.date}`, fields, !isNew && !(p && p.date !== x.date));
+    } else if (coll === 'posts') {
+      if (x.draft) continue;
+      const url = `#/writing/${encodeURIComponent(x.slug || x.id)}`;
+      const published = content.updates.find(u => u.autoKey === `post:${x.id}`);
+      if (isNew || p.draft) upsertAuto(`post:${x.id}`, { when, title: `New post: ${name || 'Untitled'}`, detail: x.summary || plainShort(x.body), url });
+      else if (published && published.when === when) upsertAuto(`post:${x.id}`, { title: `New post: ${name || 'Untitled'}`, detail: x.summary || plainShort(x.body), url }, true);
+      else {
+        const key = `posts:edit:${day}`, { names } = addName(key, name);
+        upsertAuto(key, { when, title: names.length > 1 ? 'Updated posts' : 'Updated a post', detail: listNames(names), url: names.length > 1 ? '#/writing' : url, _names: names });
+      }
+    } else if (coll === 'books') {
+      if (!isNew && p.status === x.status) continue;
+      const audio = x.format === 'Audiobook';
+      if (x.status === 'Currently reading') upsertAuto(`book:${x.id}:reading`, { when, title: `${audio ? 'Started listening to' : 'Started reading'}: ${name}`, detail: x.author || '', url: '#/reading' });
+      else if (x.status === 'Finished') upsertAuto(`book:${x.id}:finished`, { when, title: `${audio ? 'Finished listening to' : 'Finished reading'}: ${name}`, detail: [x.author, x.rating ? '★'.repeat(Number(x.rating)) : ''].filter(Boolean).join(' · '), url: '#/reading' });
+      else if (x.status === 'Up next') {
+        const key = `books:next:${day}`, { names } = addName(key, name);
+        upsertAuto(key, { when, title: names.length > 1 ? `Added ${names.length} books to my reading list` : `Added to my reading list: ${name}`, detail: names.length > 1 ? listNames(names) : (x.author || ''), url: '#/reading', _names: names });
+      }
+    } else if (coll === 'resume') {
+      resumeTouched = true;
+    } else if (NOUNS[coll]) {
+      const [one, many, label, url] = NOUNS[coll];
+      if (isNew) {
+        const key = `${coll}:add:${day}`, { names, count } = addName(key, name);
+        upsertAuto(key, { when, url, _names: names, _count: count,
+          title: count > 1 ? `Added ${count} new ${many}` : `Added a new ${one}${name ? ': ' + name : ''}`,
+          detail: count > 1 ? listNames(names) : plainShort(x.description || x.note || x.detail || '') });
+      } else {
+        const added = content.updates.find(u => u.autoKey === `${coll}:add:${day}`);
+        if (added && (added._names || []).includes(name)) continue;   // added today already says it
+        const key = `${coll}:edit:${day}`, { names } = addName(key, name);
+        upsertAuto(key, { when, url, _names: names, title: `Updated ${label}`, detail: listNames(names) });
+      }
+    }
+  }
+  if (resumeTouched) upsertAuto(`resume:${day}`, { when, title: 'Updated my resume', detail: '', url: '#/resume' });
+}
+function recordSingle(name, before, after) {
+  if (!autoOn()) return;
+  const day = dayKey(), when = whenLabel();
+  const b = before || {}, a = after || {};
+  if (name === 'about') {
+    if (['heading', 'intro', 'body', 'photo'].some(k => (b[k] || '') !== (a[k] || ''))) upsertAuto(`about:${day}`, { when, title: 'Updated my About page', detail: '', url: '#/about' });
+    if ((b.resumeSummary || '') !== (a.resumeSummary || '')) upsertAuto(`resume:${day}`, { when, title: 'Updated my resume', detail: '', url: '#/resume' });
+  }
+}
+// When you edit an automatic line yourself it becomes yours; when you delete one it stays deleted.
+function keepUserChanges(before, after) {
+  const prev = new Map((before || []).map(x => [x.id, x]));
+  const keys = new Set(after.map(x => x.autoKey).filter(Boolean));
+  for (const p of before || []) if (p.autoKey && !keys.has(p.autoKey)) dismissed().push(p.autoKey);
+  for (const x of after) {
+    const p = prev.get(x.id);
+    if (x.autoKey && p && ['when', 'title', 'detail', 'url'].some(k => (p[k] || '') !== (x[k] || ''))) {
+      dismissed().push(x.autoKey);
+      delete x.autoKey; delete x._names; delete x._count; x.auto = false;
+    }
+  }
+  if (content.autoDismissed.length > 1000) content.autoDismissed = content.autoDismissed.slice(-1000);
+}
+
 app.put('/api/admin/collection/:name', requireAuth, async (req, res) => {
   const name = req.params.name;
   if (!COLLECTIONS.includes(name)) return res.status(404).json({ error: 'Unknown collection' });
   if (!Array.isArray(req.body)) return res.status(400).json({ error: 'Expected a list' });
+  const before = content[name];
   content[name] = req.body
     .filter(x => x && typeof x === 'object' && !Array.isArray(x))
     .map(x => ({ ...x, id: typeof x.id === 'string' && x.id ? x.id : newId() }));
+  if (name === 'updates') keepUserChanges(before, content.updates);
+  else recordActivity(name, before, content[name]);
   await saveContent();
   res.json(content[name]);
 });
@@ -282,7 +410,9 @@ app.put('/api/admin/single/:name', requireAuth, async (req, res) => {
   const name = req.params.name;
   if (!SINGLES.includes(name)) return res.status(404).json({ error: 'Unknown section' });
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Expected an object' });
+  const before = content[name];
   content[name] = req.body;
+  recordSingle(name, before, content[name]);
   await saveContent();
   res.json(content[name]);
 });
@@ -302,6 +432,7 @@ app.post('/api/admin/import-sections', requireAuth, async (req, res) => {
     if (!(c in b)) continue;
     if (!Array.isArray(b[c])) return res.status(400).json({ error: `"${c}" should be a list.` });
     const incoming = b[c].filter(x => x && typeof x === 'object' && !Array.isArray(x)).map(x => ({ ...x, id: typeof x.id === 'string' && x.id ? x.id : newId() }));
+    const beforeImport = content[c];
     if (merge.has(c)) {
       // Add mode: items already here (same id, or same link) stay exactly as you edited them, in the file's order;
       // new ones are added; anything here that the file doesn't mention stays too, after them.
@@ -319,11 +450,14 @@ app.post('/api/admin/import-sections', requireAuth, async (req, res) => {
       content[c] = incoming;
       changed.push(`${c} (${content[c].length})`);
     }
+    if (c === 'updates') keepUserChanges(beforeImport, content.updates); else recordActivity(c, beforeImport, content[c]);
   }
   for (const s of SINGLES) {
     if (!(s in b)) continue;
     if (!b[s] || typeof b[s] !== 'object' || Array.isArray(b[s])) return res.status(400).json({ error: `"${s}" should be a group of fields.` });
+    const beforeSingle = content[s];
     content[s] = { ...content[s], ...b[s] };
+    recordSingle(s, beforeSingle, content[s]);
     changed.push(`${s} (${Object.keys(b[s]).join(', ')})`);
   }
   if (!changed.length) return res.status(400).json({ error: 'Nothing in that file matches a section of the site.' });
@@ -417,6 +551,7 @@ async function syncPhoto365() {
     const json = await r.json();
     const entries = (Array.isArray(json) ? json : (json.entries || [])).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.date || ''));
     const byDate = new Map(content.photos.map(p => [p.date, p]));
+    const photosBefore = content.photos.slice();
     let changed = false;
     for (const e of entries) {
       const id = String(e.public_id || '').split('/').map(encodeURIComponent).join('/');
@@ -454,7 +589,7 @@ async function syncPhoto365() {
     content.photos = content.photos.filter(p => p.importedFrom !== 'photo365' || live.has(p.date));
     report.removed = before - content.photos.length;
     if (report.removed) changed = true;
-    if (changed) await saveContent();
+    if (changed) { recordActivity('photos', photosBefore, content.photos); await saveContent(); }
     return report;
   })();
   try { return await syncing; } finally { syncing = null; }
