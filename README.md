@@ -1,7 +1,5 @@
 # Stephan's site + Photo365
 
-> **New self-hosted version:** the redesigned site and its editor live in [`app/`](app/). They run on TrueNAS and update automatically from this repo. See [`app/README.md`](app/README.md). Everything below describes the current GitHub Pages site, which keeps running until you switch the domain over.
-
 Setup takes about 30 minutes, done once. You'll make two free accounts, change one file, and set up your phone.
 
 **How it fits together**
@@ -113,6 +111,18 @@ Other things you can do:
 - **Drafts:** a half-written caption or post is kept if you close the app.
 
 On your phone only, the Photo365 page also shows a **+** button and empty days you can tap to fill in. Visitors never see those.
+
+## Signature watermark
+
+Every new photo gets your signature (`photo365/watermark.png`) in the lower right corner. It's added on your phone before the photo uploads, so it's part of the photo everywhere: on the site and in what you share. The preview in the app shows it as soon as you pick a photo.
+
+To change the size, gap from the edge, or transparency, add this line to `photo365/config.js` and adjust the numbers (or use `watermark: null,` to turn it off):
+
+```
+watermark: { src: "watermark.png", width: 0.30, margin: 0.025, opacity: 0.85 },
+```
+
+`width` is the share of the photo's shorter side (0.30 = 30%). Photos posted before this was added don't have it unless you replace the photo on that day. A few phone photo types the browser can't open (some HEIC files) upload without it; the app tells you when that happens.
 
 ## Sharing to Instagram and Facebook
 
